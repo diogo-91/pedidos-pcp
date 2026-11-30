@@ -59,7 +59,8 @@ Regras (PCP, áudios de 08/11/2026; bobina 3,2 confirmada em 24/11/2026). "Metro
 
 | | Simples | Sanduíche | Forro | Semi-sanduíche |
 |---|---|---|---|---|
-| Bobina (kg) | m × 3,2 | m × 2 × 3,2 | m × 2 × 3,2 | m × 3,2 |
+| Bobina (kg) | m × 3,2 | m × 2 × 3,2 | m × 3,2 (só o trapézio) | m × 3,2 |
+| Chapa forro (m) | 0 | 0 | m (chapa de baixo, à parte) | 0 |
 | EPS (m) | 0 | m | m | m |
 | Cola (tubos) | 0 | m × 2 ÷ 50 | m × 2 ÷ 50 | m ÷ 50 |
 | Tinta (kg) | m × faces ÷ 5 | idem | idem | idem |
@@ -141,8 +142,9 @@ atualização automática dos dados também. Pelo terminal: `node --no-warnings 
 ela **não** usa o `PORT` do `.env` emprestado do Gferro-PCP, que é 3100.
 Se o servidor for fechado no meio de uma atualização, a rodada interrompida é reconhecida (pelo número do processo) e liberada na próxima.
 
-- **Metragem (m) conta a 2ª chapa** (alteração de 24/11/2026): metragem = metros de telha × chapas por metro (sanduíche e forro 2; simples e semi 1, parâmetros
-  `chapas_*`). Assim **bobina = metragem × 3,2 kg** em qualquer linha. Os metros da própria telha continuam na coluna "Telha (m)" da visão por item e do Resumo.
+- **Metragem (m) = chapa trapézio:** metros de telha × chapas por metro (sanduíche 2; forro, simples e semi 1, parâmetros `chapas_*`). Assim
+  **bobina = metragem × 3,2 kg** em qualquer linha. No forro (definido em 30/11/2026) só a chapa de cima sai da bobina; a **chapa forro** de baixo é contada à
+  parte, em metros. Os metros da própria telha continuam na coluna "Telha (m)" da visão por item e do Resumo.
 
 ### Assistente de IA (xAI / Grok)
 

@@ -170,7 +170,7 @@ INSERT OR IGNORE INTO parametro_calculo (chave, valor, descricao) VALUES
   ('chapas_simples',            1,   'chapas por metro de telha simples'),
   ('chapas_semi',               1,   'chapas por metro de telha semi-sanduíche (igual à simples)'),
   ('chapas_sanduiche',          2,   'chapas por metro de telha sanduíche (duas chapas)'),
-  ('chapas_forro',              2,   'chapas por metro de telha forro (igual à sanduíche)'),
+  ('chapas_forro',              1,   'chapas trapézio (da bobina) por metro de telha forro; a chapa forro de baixo é contada à parte'),
   ('cola_m2_por_tubo',          50,  'rendimento de um tubo de cola, em m²'),
   ('cola_fator_sanduiche_forro', 2,  'sanduíche e forro: metros × 2 ÷ rendimento do tubo'),
   ('cola_fator_semi',           1,   'semi-sanduíche: metros ÷ rendimento do tubo'),

@@ -4,6 +4,7 @@
 //   node --no-warnings src/servidor.mjs        ->  http://127.0.0.1:3300
 import http from "node:http";
 import { readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { timingSafeEqual, randomUUID } from "node:crypto";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -112,7 +113,7 @@ function parametrosDeCalculo() {
   for (const r of todos("SELECT chave, valor FROM parametro_calculo")) p[r.chave] = r.valor;
   return p;
 }
-/** Chapas por metro de telha (sanduíche e forro: 2; simples e semi: 1). null para o que não é telha. */
+/** Chapas trapézio (da bobina) por metro de telha (sanduíche: 2; forro, simples e semi: 1). null para o que não é telha. */
 const chapasPorMetro = (categoria, p) => ({ SIMPLES: p.chapas_simples, SEMI: p.chapas_semi, SANDUICHE: p.chapas_sanduiche, FORRO: p.chapas_forro })[categoria] ?? null;
 
 /** Acrescenta a rota de entrega (pela cidade do cliente) a uma linha que tenha municipio e uf. */
@@ -268,6 +269,11 @@ function materiaisDaCarteira() {
      FROM pedido_material m JOIN pedido p ON p.id = m.pedido_id WHERE p.liberado = 1 AND p.numero >= :minimo AND ${SEM_BAIXA}`,
     { minimo: MINIMO }
   );
+  // Chapa forro (a de baixo da telha forro): um metro por metro de telha forro.
+  total.chapa_forro_m = um(
+    `SELECT COALESCE(ROUND(SUM(k.metros)), 0) AS m FROM item_calculo k JOIN pedido p ON p.id = k.pedido_id WHERE k.categoria = 'FORRO' AND p.liberado = 1 AND p.numero >= :minimo AND ${SEM_BAIXA}`,
+    { minimo: MINIMO }
+  ).m;
   const porMes = todos(
     `SELECT substr(e.primeira_entrega, 1, 7) AS mes, COUNT(*) AS pedidos, ROUND(SUM(m.bobina_kg)) AS bobina_kg, SUM(m.eps_m) AS eps_m,
             SUM(m.cola_tubos) AS cola_tubos, ROUND(SUM(m.tinta_kg)) AS tinta_kg
@@ -286,6 +292,7 @@ function materiaisDaCarteira() {
   for (const r of porTipo) {
     const c = chapasPorMetro(r.categoria, paramsCalc);
     r.metros_telha = r.metros;
+    r.chapa_forro_m = r.categoria === "FORRO" ? r.metros : null;
     r.metros = r.metros == null || c === null ? r.metros : r.metros * c;
   }
   const tintaPorCor = todos(
@@ -301,7 +308,8 @@ function materiaisPorPedido() {
   return todos(
     `SELECT p.id, p.codigo, p.numero, c.nome AS cliente, c.municipio, c.uf, p.valor_total,
             (SELECT MIN(i.data_entrega) FROM pedido_item i WHERE i.pedido_id = p.id AND i.status = :liberado) AS primeira_entrega,
-            -- metros = metragem de chapa (telha × chapas por metro: sanduíche e forro contam 2); a bobina é essa metragem × kg por metro
+            -- metros = metragem de chapa trapézio (sanduíche conta 2; forro, simples e semi 1); a bobina é essa metragem × kg por metro
+            (SELECT ROUND(SUM(k.metros), 2) FROM item_calculo k WHERE k.pedido_id = p.id AND k.categoria = 'FORRO') AS chapa_forro_m,
             (SELECT ROUND(SUM(k.metros * CASE k.categoria WHEN 'SANDUICHE' THEN :ch_sand WHEN 'FORRO' THEN :ch_forro WHEN 'SEMI' THEN :ch_semi ELSE :ch_simples END), 2)
                FROM item_calculo k WHERE k.pedido_id = p.id AND k.categoria IN ('SIMPLES', 'SEMI', 'SANDUICHE', 'FORRO')) AS metros,
             (SELECT ROUND(SUM(k.metros), 2) FROM item_calculo k WHERE k.pedido_id = p.id AND k.categoria IN ('SIMPLES', 'SEMI', 'SANDUICHE', 'FORRO')) AS metros_telha,
@@ -325,9 +333,9 @@ function resumoPorRota(pedidos) {
   const grupos = new Map();
   for (const p of pedidos) {
     const chave = p.rota_numero ?? 0;
-    const g = grupos.get(chave) ?? { rota_numero: p.rota_numero, rota: p.rota, pedidos: 0, valor_total: 0, metros: 0, bobina_kg: 0, eps_m: 0, cola_tubos: 0, tinta_kg: 0 };
+    const g = grupos.get(chave) ?? { rota_numero: p.rota_numero, rota: p.rota, pedidos: 0, valor_total: 0, metros: 0, chapa_forro_m: 0, bobina_kg: 0, eps_m: 0, cola_tubos: 0, tinta_kg: 0 };
     g.pedidos++;
-    for (const k of ["valor_total", "metros", "bobina_kg", "eps_m", "cola_tubos", "tinta_kg"]) g[k] += p[k] || 0;
+    for (const k of ["valor_total", "metros", "chapa_forro_m", "bobina_kg", "eps_m", "cola_tubos", "tinta_kg"]) g[k] += p[k] || 0;
     grupos.set(chave, g);
   }
   return [...grupos.values()].sort((a, b) => (a.rota_numero ?? 999) - (b.rota_numero ?? 999));
@@ -349,9 +357,9 @@ function materiaisPorItem() {
      ORDER BY p.numero, i.id`,
     { minimo: MINIMO }
   ).map(comRota).map((r) => {
-    // metros = metragem de chapa (com a 2ª chapa da sanduíche e do forro); metros_telha = metros da própria telha
+    // metros = metragem de chapa trapézio (com a 2ª chapa da sanduíche); metros_telha = metros da própria telha
     const c = chapasPorMetro(r.categoria, params);
-    return { ...r, metros_telha: r.metros, metros: r.metros == null || c === null ? r.metros : r.metros * c };
+    return { ...r, metros_telha: r.metros, chapa_forro_m: r.categoria === "FORRO" ? r.metros : null, metros: r.metros == null || c === null ? r.metros : r.metros * c };
   });
   const revenda = um(
     `SELECT COUNT(*) AS n FROM item_calculo k JOIN pedido p ON p.id = k.pedido_id WHERE p.liberado = 1 AND p.numero >= :minimo AND ${SEM_BAIXA} AND k.situacao = 'revenda'`,
@@ -484,5 +492,8 @@ const servidor = http.createServer((req, res) => {
 
 servidor.listen(PORTA, HOST, () => {
   console.log(`Pedidos em aberto: http://${HOST}:${PORTA}  (banco: ${config.arquivoBanco}${config.acessoToken ? ", com token" : ""})`);
+  // Refaz o cálculo de materiais ao subir (só com o banco local): regra nova publicada vale na hora, sem esperar a sincronização.
+  spawn(process.execPath, ["--no-warnings", path.join(config.raiz, "src", "calcular.mjs")], { cwd: config.raiz, env: process.env, windowsHide: true, stdio: "ignore" })
+    .on("error", (erro) => console.error("[calculo] não foi possível recalcular os materiais:", erro.message));
   atualizador.agendar();
 });

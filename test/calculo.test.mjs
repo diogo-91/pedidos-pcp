@@ -31,10 +31,10 @@ test("sanduíche, 2 faces: 25 m² × 2 ÷ 5 = 10 kg de tinta", () => {
   assert.equal(telha("TELHA SANDUICHE TR40 - 980mm - (GALVALUME) - DUAS FACES PINTADAS", 25).tinta_kg, 10);
 });
 
-test("forro é igual à sanduíche (2 chapas, cola ×2)", () => {
+test("forro: bobina só da chapa trapézio (25×3,2); EPS e cola como a sanduíche", () => {
   const r = telha("TELHA FORRO METÁLICO (BRANCO) TR40 - 980mm - SEM PINTURA EXTERNA", 25);
   assert.equal(r.categoria, "FORRO");
-  assert.equal(r.bobina_kg, 160);
+  assert.equal(r.bobina_kg, 80);
   assert.equal(r.eps_m, 25);
   assert.equal(r.cola_tubos, 1);
   assert.equal(r.tinta_kg, 0);

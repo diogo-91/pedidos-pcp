@@ -654,6 +654,7 @@ function htmlDetalhe(d) {
     <div class="cartao"><h3>Material do pedido</h3>
       ${m ? `<div class="grade">
         ${campo("Bobina", n1.format(m.bobina_kg) + " kg")}
+        ${(() => { const forro = d.itens.reduce((t, i) => t + (i.categoria === "FORRO" ? i.metros || 0 : 0), 0); return forro > 0 ? campo("Chapa forro", n1.format(forro) + " m") : ""; })()}
         ${campo("EPS", n0.format(m.eps_m) + " m" + (m.eps_m_exato !== m.eps_m ? ` <span class="small muted">(exato ${n1.format(m.eps_m_exato)})</span>` : ""))}
         ${campo("Cola", n0.format(m.cola_tubos) + " tubos" + (m.cola_tubos_exato !== m.cola_tubos ? ` <span class="small muted">(exato ${n2.format(m.cola_tubos_exato)})</span>` : ""))}
         ${campo("Tinta", n1.format(m.tinta_kg) + " kg")}
@@ -684,6 +685,7 @@ const COLS_PEDIDO = [
   { col: "primeira_entrega", rot: "Entrega", nw: true, fmt: (r) => data(r.primeira_entrega), csv: (r) => data(r.primeira_entrega) },
   { col: "valor_total", rot: "Valor total", num: true, fmt: (r) => brl2(r.valor_total), soma: brl2, csv: (r) => r.valor_total },
   { col: "metros", rot: "Metragem (m)", num: true, fmt: (r) => nz(r.metros, n1.format), soma: n1.format, csv: (r) => r.metros },
+  { col: "chapa_forro_m", rot: "Chapa forro (m)", num: true, fmt: (r) => nz(r.chapa_forro_m, n1.format), soma: n1.format, csv: (r) => r.chapa_forro_m },
   { col: "bobina_kg", rot: "Bobina (kg)", num: true, fmt: (r) => nz(r.bobina_kg, n1.format), soma: n1.format, csv: (r) => r.bobina_kg },
   { col: "eps_m", rot: "EPS (m)", num: true, fmt: (r) => nz(r.eps_m, n0.format), soma: n0.format, csv: (r) => r.eps_m },
   { col: "cola_tubos", rot: "Cola (tubos)", num: true, fmt: (r) => nz(r.cola_tubos, n0.format), soma: n0.format, csv: (r) => r.cola_tubos },
@@ -699,6 +701,7 @@ const COLS_ITEM = [
   { col: "data_entrega", rot: "Entrega", nw: true, fmt: (r) => data(r.data_entrega), csv: (r) => data(r.data_entrega) },
   { col: "metros_telha", rot: "Telha (m)", num: true, fmt: (r) => nz(r.metros_telha, n1.format), soma: n1.format, csv: (r) => r.metros_telha },
   { col: "metros", rot: "Metragem (m)", num: true, fmt: (r) => nz(r.metros, n1.format), soma: n1.format, csv: (r) => r.metros },
+  { col: "chapa_forro_m", rot: "Chapa forro (m)", num: true, fmt: (r) => nz(r.chapa_forro_m, n1.format), soma: n1.format, csv: (r) => r.chapa_forro_m },
   { col: "faces", rot: "Faces", num: true, fmt: (r) => (r.faces === null || r.faces === undefined ? "—" : r.faces), csv: (r) => r.faces },
   { col: "bobina_kg", rot: "Bobina (kg)", num: true, fmt: (r) => nz(r.bobina_kg, n1.format), soma: n1.format, csv: (r) => r.bobina_kg },
   { col: "eps_m", rot: "EPS (m)", num: true, fmt: (r) => nz(r.eps_m, n1.format), soma: n1.format, csv: (r) => r.eps_m },
@@ -714,6 +717,7 @@ const COLS_ROTA = [
   { col: "pedidos", rot: "Pedidos", num: true, fmt: (r) => n0.format(r.pedidos), soma: n0.format, csv: (r) => r.pedidos },
   { col: "valor_total", rot: "Valor total", num: true, fmt: (r) => brl2(r.valor_total), soma: brl2, csv: (r) => r.valor_total },
   { col: "metros", rot: "Metragem (m)", num: true, fmt: (r) => nz(r.metros, n1.format), soma: n1.format, csv: (r) => r.metros },
+  { col: "chapa_forro_m", rot: "Chapa forro (m)", num: true, fmt: (r) => nz(r.chapa_forro_m, n1.format), soma: n1.format, csv: (r) => r.chapa_forro_m },
   { col: "bobina_kg", rot: "Bobina (kg)", num: true, fmt: (r) => nz(r.bobina_kg, n1.format), soma: n1.format, csv: (r) => r.bobina_kg },
   { col: "eps_m", rot: "EPS (m)", num: true, fmt: (r) => nz(r.eps_m, n0.format), soma: n0.format, csv: (r) => r.eps_m },
   { col: "cola_tubos", rot: "Cola (tubos)", num: true, fmt: (r) => nz(r.cola_tubos, n0.format), soma: n0.format, csv: (r) => r.cola_tubos },
@@ -733,7 +737,7 @@ async function abrirMateriais() {
     const t = mat.resumo.total;
     el.innerHTML = `
       <div class="kpis">
-        ${[["Valor total dos pedidos", brl0(soma("valor_total")), `${n0.format(mat.pedidos.length)} pedidos`], ["Metragem de telhas", n0.format(soma("metros")) + " m", "com a 2ª chapa da sanduíche e do forro"], ["Bobina", n1.format(soma("bobina_kg") / 1000) + " t", ""], ["EPS", n0.format(soma("eps_m")) + " m", ""], ["Cola", n0.format(soma("cola_tubos")) + " tubos", ""], ["Tinta", n0.format(soma("tinta_kg")) + " kg", ""]]
+        ${[["Valor total dos pedidos", brl0(soma("valor_total")), `${n0.format(mat.pedidos.length)} pedidos`], ["Metragem de telhas", n0.format(soma("metros")) + " m", "chapa trapézio (sanduíche conta 2)"], ["Chapa forro", n0.format(soma("chapa_forro_m")) + " m", "chapa de baixo da telha forro"], ["Bobina", n1.format(soma("bobina_kg") / 1000) + " t", ""], ["EPS", n0.format(soma("eps_m")) + " m", ""], ["Cola", n0.format(soma("cola_tubos")) + " tubos", ""], ["Tinta", n0.format(soma("tinta_kg")) + " kg", ""]]
           .map(([r, v, s]) => `<div class="kpi"><div class="r">${r}</div><div class="v">${v}</div><div class="s">${esc(s)}</div></div>`).join("")}
       </div>
       <p class="small muted">Pedidos a partir do nº ${esc(estado.info?.pedidoMinimo ?? "")}. EPS e cola arredondados para cima por pedido (sem arredondar: EPS ${n0.format(t.eps_exato)} m, cola ${n0.format(t.cola_exato)} tubos).
@@ -792,7 +796,7 @@ function desenharMat() {
     : `<tr><td colspan="${cols.length}" class="vazio">Nada encontrado.</td></tr>`;
   const rodape = `<tr class="total">${cols.map((c, i) => `<td class="${c.num ? "num" : ""}">${i === 0 ? `Total (${n0.format(linhas.length)})` : c.soma ? c.soma(linhas.reduce((t, r) => t + (Number(c.csv(r)) || 0), 0)) : ""}</td>`).join("")}</tr>`;
   const nota = v === "pedido"
-    ? "Uma linha por pedido; clique para ver o detalhe. Metragem = metros de telha × chapas por metro: sanduíche e forro contam a 2ª chapa (2 por metro), simples e semi-sanduíche contam 1. Assim, bobina = metragem × 3,2 kg. Cumeeiras, cortes, acabamentos e outros acessórios não entram."
+    ? "Uma linha por pedido; clique para ver o detalhe. Metragem = chapa trapézio: sanduíche conta 2 por metro de telha; forro, simples e semi-sanduíche contam 1. Bobina = metragem × 3,2 kg. Chapa forro = a chapa de baixo da telha forro, contada à parte. Cumeeiras, cortes, acabamentos e outros acessórios não entram."
     : v === "rota"
     ? "Rota pela cidade do cliente (tabela de cidades da planilha de programação). Pedidos de cidade fora da tabela, ou de cliente sem cidade no cadastro, ficam em “Sem rota”."
     : `Uma linha por item liberado. Não listados: ${n0.format(mat.itensDeRevenda)} itens de revenda (parafusos, metalon, viga U etc.), que não consomem bobina, EPS, cola nem tinta. EPS e cola por item são valores exatos; o arredondamento é feito no total do pedido.`;
@@ -824,8 +828,8 @@ function htmlResumo({ total: t, porMes, porTipo, tintaPorCor }) {
       <thead><tr><th>Mês</th><th class="num">Pedidos</th><th class="num">Bobina (kg)</th><th class="num">EPS (m)</th><th class="num">Cola (tubos)</th><th class="num">Tinta (kg)</th></tr></thead>
       <tbody>${porMes.map((r) => `<tr><td>${esc(mes(r.mes))}</td><td class="num">${n0.format(r.pedidos)}</td><td class="num">${n0.format(r.bobina_kg)}</td><td class="num">${n0.format(r.eps_m)}</td><td class="num">${n0.format(r.cola_tubos)}</td><td class="num">${n0.format(r.tinta_kg)}</td></tr>`).join("")}</tbody></table></div></div>
     <div class="cartao" style="margin-bottom:14px"><h3>Por tipo de produto (valores exatos, sem arredondar)</h3><div class="tw"><table>
-      <thead><tr><th>Tipo</th><th>Situação</th><th class="num">Itens</th><th class="num">Telha (m)</th><th class="num">Metragem (m)</th><th class="num">Bobina (kg)</th><th class="num">EPS (m)</th><th class="num">Cola (tubos)</th><th class="num">Tinta (kg)</th></tr></thead>
-      <tbody>${porTipo.map((r) => `<tr><td>${esc(TIPOS[r.categoria] || r.categoria)}</td><td class="muted">${esc(situacaoTxt(r.situacao).toLowerCase())}</td><td class="num">${n0.format(r.itens)}</td><td class="num">${r.metros_telha ? n0.format(r.metros_telha) : "—"}</td><td class="num">${r.metros ? n0.format(r.metros) : "—"}</td><td class="num">${r.bobina_kg ? n0.format(r.bobina_kg) : "—"}</td><td class="num">${r.eps_m ? n0.format(r.eps_m) : "—"}</td><td class="num">${r.cola_tubos ? n1.format(r.cola_tubos) : "—"}</td><td class="num">${r.tinta_kg ? n0.format(r.tinta_kg) : "—"}</td></tr>`).join("")}</tbody></table></div></div>
+      <thead><tr><th>Tipo</th><th>Situação</th><th class="num">Itens</th><th class="num">Telha (m)</th><th class="num">Metragem (m)</th><th class="num">Chapa forro (m)</th><th class="num">Bobina (kg)</th><th class="num">EPS (m)</th><th class="num">Cola (tubos)</th><th class="num">Tinta (kg)</th></tr></thead>
+      <tbody>${porTipo.map((r) => `<tr><td>${esc(TIPOS[r.categoria] || r.categoria)}</td><td class="muted">${esc(situacaoTxt(r.situacao).toLowerCase())}</td><td class="num">${n0.format(r.itens)}</td><td class="num">${r.metros_telha ? n0.format(r.metros_telha) : "—"}</td><td class="num">${r.metros ? n0.format(r.metros) : "—"}</td><td class="num">${r.chapa_forro_m ? n0.format(r.chapa_forro_m) : "—"}</td><td class="num">${r.bobina_kg ? n0.format(r.bobina_kg) : "—"}</td><td class="num">${r.eps_m ? n0.format(r.eps_m) : "—"}</td><td class="num">${r.cola_tubos ? n1.format(r.cola_tubos) : "—"}</td><td class="num">${r.tinta_kg ? n0.format(r.tinta_kg) : "—"}</td></tr>`).join("")}</tbody></table></div></div>
     <div class="cartao"><h3>Tinta por cor</h3><div class="tw"><table>
       <thead><tr><th>Cor</th><th class="num">Quilos</th><th class="num">Itens</th></tr></thead>
       <tbody>${tintaPorCor.map((r) => `<tr><td>${esc(r.cor)}${r.cor === "A DEFINIR" ? ` <span class="small muted">(cor não identificada no texto do item)</span>` : ""}</td><td class="num">${n1.format(r.kg)}</td><td class="num">${n0.format(r.itens)}</td></tr>`).join("")}</tbody></table></div></div>`;

@@ -24,6 +24,17 @@ function migrar(db) {
   garantir("cliente", "cep", "TEXT NOT NULL DEFAULT ''");
   garantir("sync_run", "pid", "INTEGER"); // processo que está rodando a sincronização (a trava reconhece processo morto)
   garantir("pedido", "aguardando", "INTEGER NOT NULL DEFAULT 0"); // 1 = tem item em "Aguardando liberação" (status 1) na última sincronização completa
+  atualizarRegras(db);
+}
+
+// Regras de cálculo que mudaram depois de o banco existir (os coeficientes ficam gravados nele e o INSERT OR IGNORE não os altera).
+// Cada versão é aplicada uma única vez: ajuste manual feito depois continua valendo.
+function atualizarRegras(db) {
+  const versao = db.prepare("SELECT valor FROM parametro_calculo WHERE chave = 'versao_das_regras'").get()?.valor ?? 1;
+  if (versao >= 2) return;
+  // 30/11/2026: no forro, só a chapa trapézio (de cima) sai da bobina; a chapa forro é contada à parte.
+  db.exec(`UPDATE parametro_calculo SET valor = 1, descricao = 'chapas trapézio (da bobina) por metro de telha forro; a chapa forro de baixo é contada à parte' WHERE chave = 'chapas_forro';
+           INSERT OR REPLACE INTO parametro_calculo (chave, valor, descricao) VALUES ('versao_das_regras', 2, 'versão das regras de cálculo já aplicada neste banco');`);
 }
 
 export function emTransacao(db, fn) {

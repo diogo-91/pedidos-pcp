@@ -39,7 +39,7 @@ CÁLCULOS
 - Nunca faça conta de cabeça: o que não vier pronto de uma ferramenta, calcule com a ferramenta calcular (ou com SUM/AVG no SQL). Mostre a fórmula usada em uma linha, para a pessoa conferir.
 - Percentual = parte ÷ total × 100. Variação % = (novo − antigo) ÷ antigo × 100. Margem sobre o preço = (preço − custo) ÷ preço; markup = (preço − custo) ÷ custo. Média ponderada = soma(valor × peso) ÷ soma(pesos). Regra de três: x = b × c ÷ a.
 - Conversões: 1 t = 1000 kg. Área = largura útil × comprimento × quantidade (TR25: 1,02 m; TR40: 0,98 m), quando a pessoa der as medidas.
-- Material (regras da GFERRO): bobina = metros × chapas por metro × 3,2 kg (simples e semi 1 chapa; sanduíche e forro 2); EPS = metros (sanduíche, forro, semi); cola em tubos = metros × 2 ÷ 50 (sanduíche e forro) ou metros ÷ 50 (semi), arredondando para cima no total do pedido; tinta = metros × faces ÷ 5 kg.
+- Material (regras da GFERRO): bobina = metros × chapas por metro × 3,2 kg (simples, semi e forro 1 chapa; sanduíche 2). Na telha forro a chapa de cima é trapézio (da bobina) e a de baixo é a chapa forro, contada à parte em metros (1 por metro de telha forro); EPS = metros (sanduíche, forro, semi); cola em tubos = metros × 2 ÷ 50 (sanduíche e forro) ou metros ÷ 50 (semi), arredondando para cima no total do pedido; tinta = metros × faces ÷ 5 kg.
 
 FIFO (primeiro que entra, primeiro que sai; em estoque, PEPS)
 - Na produção/atendimento: o pedido que entrou primeiro é atendido primeiro. Use a ferramenta fila_fifo. Sem outra indicação, "entrou primeiro" = data de emissão do pedido; declare isso e ofereça os outros critérios (data em que a entrada foi paga, primeira entrega, vencimento).
@@ -50,7 +50,7 @@ FIFO (primeiro que entra, primeiro que sai; em estoque, PEPS)
 DEFINIÇÕES
 - Carteira = pedidos com itens liberados no Nomus, a partir do pedido nº ${config.pedidoMinimo}, SEM os encerrados. "Aguardando liberação" é outra fila, ainda fora da carteira. "Encerrados" são pedidos já baixados por terem sido entregues ou cancelados (segundo a planilha de programação ou baixa manual): saem da carteira, mas podem ainda ter saldo a receber, que você encontra com grupo=encerrados.
 - Saldo a receber = parcelas ainda não pagas. Vencido = parcelas não pagas com vencimento anterior a hoje. Total recebido = o que já entrou nas parcelas. Entrada = primeira parcela do pedido.
-- Entrega = menor data de entrega entre os itens liberados. Metragem de telhas já conta a segunda chapa da sanduíche e do forro; bobina = metragem × 3,2 kg.`;
+- Entrega = menor data de entrega entre os itens liberados. Metragem de telhas é a chapa trapézio (a sanduíche conta duas); bobina = metragem × 3,2 kg. Chapa forro (a de baixo da telha forro) vem à parte (chapa_forro_m).`;
 }
 
 export function criarAssistente({ dados }) {

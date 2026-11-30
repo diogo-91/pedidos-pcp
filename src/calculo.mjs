@@ -2,7 +2,9 @@
 //
 // Fonte das regras: áudios e texto do PCP (08/11/2026), bobina = 3,2 confirmada em 24/11/2026.
 //   "metros"  = quantidade do item em M2 (peças × comprimento, tratado como m²).
-//   Bobina    = metros × chapas × 3,2 kg      (simples 1 chapa, semi 1, sanduíche 2, forro 2)
+//   Bobina    = metros × chapas × 3,2 kg      (simples 1 chapa, semi 1, sanduíche 2, forro 1)
+//   Forro     = chapa trapézio em cima (a da bobina, 1 chapa) e chapa forro embaixo, contada à parte em metros
+//               (definido em 30/11/2026, como as colunas "BOBINA" e "Forro Chapa Metálica" da planilha de programação).
 //   EPS       = metros (simples = 0)          (arredonda p/ cima no total do pedido)
 //   Cola      = tubos: sanduíche/forro metros × 2 ÷ 50; semi metros ÷ 50; simples 0   (arredonda p/ cima no pedido)
 //   Tinta     = metros × faces pintadas ÷ 5 kg (vale para simples, sanduíche, semi e forro)
@@ -12,7 +14,7 @@ export const PARAMETROS_PADRAO = {
   chapas_simples: 1,
   chapas_semi: 1,
   chapas_sanduiche: 2,
-  chapas_forro: 2,
+  chapas_forro: 1,
   cola_m2_por_tubo: 50,
   cola_fator_sanduiche_forro: 2,
   cola_fator_semi: 1,
