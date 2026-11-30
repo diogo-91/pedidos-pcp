@@ -102,6 +102,9 @@ const FINANCEIRO = `
 
 // A entrada é a primeira parcela do pedido ("Pedido PD nnnnn - Parcela 1 de N"); o rótulo (ENTRADA, 100% PAGO...) vem do pedido.
 const PRIMEIRA_PARCELA = `descricao LIKE '%Parcela 1 de %'`;
+// Uma linha por pedido (a mais nova): dois títulos "Parcela 1" não podem fazer o pedido aparecer (e somar) duas vezes.
+const ENTRADA_POR_PEDIDO = `SELECT pedido_numero, valor, recebido, quitada, data_baixa, data_vencimento FROM conta_receber
+  WHERE id IN (SELECT MAX(id) FROM conta_receber WHERE ${PRIMEIRA_PARCELA} GROUP BY pedido_numero)`;
 
 /** Coeficientes de cálculo (tabela parametro_calculo, com os padrões como reserva). */
 function parametrosDeCalculo() {
@@ -146,7 +149,7 @@ function listaPedidos(modo = "nao") {
      FROM pedido p
      LEFT JOIN cliente c ON c.id = p.id_cliente
      LEFT JOIN (${FINANCEIRO}) f ON f.pedido_numero = p.numero
-     LEFT JOIN (SELECT pedido_numero, valor, recebido, quitada, data_baixa, data_vencimento FROM conta_receber WHERE ${PRIMEIRA_PARCELA}) e1 ON e1.pedido_numero = p.numero
+     LEFT JOIN (${ENTRADA_POR_PEDIDO}) e1 ON e1.pedido_numero = p.numero
      LEFT JOIN pedido_material m ON m.pedido_id = p.id
      WHERE ${modo === "so" ? "(p.liberado = 1 OR p.aguardando = 1)" : "p.liberado = 1"} AND p.numero >= :minimo AND ${filtroBaixa(modo)}
      ORDER BY primeira_entrega, p.numero`,
@@ -170,7 +173,7 @@ function listaAguardando() {
      FROM pedido p
      LEFT JOIN cliente c ON c.id = p.id_cliente
      LEFT JOIN (${FINANCEIRO}) f ON f.pedido_numero = p.numero
-     LEFT JOIN (SELECT pedido_numero, valor, recebido, quitada, data_baixa, data_vencimento FROM conta_receber WHERE ${PRIMEIRA_PARCELA}) e1 ON e1.pedido_numero = p.numero
+     LEFT JOIN (${ENTRADA_POR_PEDIDO}) e1 ON e1.pedido_numero = p.numero
      WHERE p.aguardando = 1 AND p.numero >= :minimo AND ${SEM_BAIXA}
      ORDER BY p.data_emissao, p.numero`,
     { hoje, minimo: MINIMO }
@@ -209,7 +212,7 @@ function detalhePedido(id) {
   ).map((c) => ({ ...c, vencida: c.quitada === 0 && c.data_vencimento < hoje }));
   const resumoFin = um(`SELECT * FROM (${FINANCEIRO}) WHERE pedido_numero = :n`, { hoje, n: p.numero }) ?? { parcelas: 0, recebido: 0, saldo: 0, vencido: 0, proximo_vencimento: null };
   const e1 = um(
-    `SELECT valor, recebido, quitada, data_baixa, data_vencimento FROM conta_receber WHERE pedido_numero = :n AND ${PRIMEIRA_PARCELA}`,
+    `SELECT valor, recebido, quitada, data_baixa, data_vencimento FROM conta_receber WHERE pedido_numero = :n AND ${PRIMEIRA_PARCELA} ORDER BY id DESC LIMIT 1`,
     { n: p.numero }
   );
   const entrada = e1

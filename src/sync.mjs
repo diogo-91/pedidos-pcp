@@ -327,23 +327,46 @@ async function etapaContas(ctx) {
   const numeros = pendentes;
   const contas = new Map();
   let deOutraEmpresa = 0;
+  let apagadas = 0;
   for (const lote of lotes(numeros, 20)) {
     // Ligação pela descrição "Pedido PD nnnnn - Parcela x de y"; o filtro de empresa é feito depois (um "e" misturaria com os "ou").
     const query = lote.map((n) => `descricaoLancamento=="Pedido PD ${String(n).padStart(5, "0")}*"`).join(",");
     const lista = await nomus.todasAsPaginas("contasReceber", { query });
+    const doLote = new Map();
     for (const c of lista) {
       if (typeof c.id !== "number") continue;
       if (c.idEmpresa !== undefined && c.idEmpresa !== config.idEmpresa) {
         deOutraEmpresa++;
         continue;
       }
+      doLote.set(c.id, c);
       contas.set(c.id, c);
     }
+    emTransacao(db, () => {
+      apagadas += substituirContas(db, lote, [...doLote.values()]);
+    });
   }
-  emTransacao(db, () => {
-    for (const c of contas.values()) gravarConta(db, c);
-  });
-  return { completa: args.completa === true, pedidosConsultados: numeros.length, pedidosJaQuitadosPulados: abertos.length - numeros.length, parcelas: contas.size, ignoradasOutraEmpresa: deOutraEmpresa };
+  return { completa: args.completa === true, pedidosConsultados: numeros.length, pedidosJaQuitadosPulados: abertos.length - numeros.length, parcelas: contas.size, titulosApagados: apagadas, ignoradasOutraEmpresa: deOutraEmpresa };
+}
+
+/**
+ * Grava os títulos que o Nomus devolveu para estes pedidos e APAGA os que ele não tem mais: ao mudar o pagamento de um pedido, o
+ * Nomus exclui os títulos antigos e cria outros (com outro id); sem apagar, eles se acumulam e inflam "a receber" e "vencido".
+ * Resposta totalmente vazia para o lote não apaga nada (falha da API não pode zerar o financeiro). Devolve quantos apagou.
+ */
+export function substituirContas(db, numeros, contas) {
+  for (const c of contas) gravarConta(db, c);
+  if (!contas.length) return 0;
+  const vivos = new Set(contas.map((c) => c.id));
+  const doPedido = db.prepare("SELECT id FROM conta_receber WHERE pedido_numero = ?");
+  const apagar = db.prepare("DELETE FROM conta_receber WHERE id = ?");
+  let apagadas = 0;
+  for (const numero of numeros) {
+    for (const { id } of doPedido.all(numero)) {
+      if (!vivos.has(id)) apagadas += Number(apagar.run(id).changes);
+    }
+  }
+  return apagadas;
 }
 
 export function gravarConta(db, c) {
