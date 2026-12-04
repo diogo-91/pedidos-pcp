@@ -1,24 +1,53 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { distanciaKm, distribuirNosDias, estimarRota, ordemDaCor } from "../src/programacao-diaria.mjs";
+import { distanciaKm, distribuirNosDias, encaixarNaFolga, estimarRota, ordemDaCor } from "../src/programacao-diaria.mjs";
 
 let n = 0;
-const pedido = (rota, kg, prazo, cor = "Sem pintura", perfil = "TR25") => ({
-  numero: ++n, codigo: `PD ${n}`, cidade: `Cidade ${rota}`, rotaNumero: rota, prazo, bobinaKg: kg,
-  itens: [{ perfil, cor, bobinaKg: kg, metros: kg / 3.2 }],
+const pedido = (rota, metros, prazo, cor = "Sem pintura", perfil = "TR25", cola = false) => ({
+  numero: ++n, codigo: `PD ${n}`, cidade: `Cidade ${rota}`, rotaNumero: rota, prazo, bobinaKg: metros * 3.2,
+  itens: [{ perfil, cor, bobinaKg: metros * 3.2, metros, colaTubos: cola ? metros / 25 : 0 }],
+});
+const CAP = { corte: 1500, pintura: 1000, colagem: 1000, expedicao: 1500, logistica: 1500 };
+
+test("divide nos dias pela capacidade de cada setor, região mais urgente primeiro e junta", () => {
+  const pedidos = [pedido(1, 600, "2026-12-20"), pedido(1, 600, "2026-12-20"), pedido(11, 600, "2026-11-01"), pedido(11, 600, "2026-11-02"), pedido(14, 600, "2026-12-30")];
+  const r = distribuirNosDias(pedidos, ["2026-12-07", "2026-12-08", "2026-12-09"], CAP);
+  assert.deepEqual(r.dias.map((d) => d.regioes), [["Grande SP / capital"], ["Sorocaba e região"], ["Litoral"]]);
+  assert.deepEqual(r.dias.map((d) => d.setores.corte.m2), [1200, 1200, 600]);
+  assert.equal(r.dias[0].setores.corte.ocupacao, 80);
+  assert.equal(r.naoCouberam.length, 0);
 });
 
-test("divide a semana nos dias mantendo cada região junta e a mais urgente primeiro", () => {
-  const pedidos = [pedido(1, 3000, "2026-12-20"), pedido(1, 3000, "2026-12-20"), pedido(11, 3000, "2026-11-01"), pedido(11, 3000, "2026-11-02"), pedido(14, 3000, "2026-12-30")];
-  const r = distribuirNosDias(pedidos, ["2026-12-07", "2026-12-08", "2026-12-09"], 15000);
-  assert.equal(r.meta, 5000);
-  assert.deepEqual(r.dias.map((d) => d.regioes), [["Grande SP / capital"], ["Grande SP / capital", "Sorocaba e região"], ["Sorocaba e região", "Litoral"]]);
-  assert.deepEqual(r.dias.map((d) => d.bobinaKg), [3000, 6000, 6000]); // limites acumulados equilibram os dias
-  assert.equal(r.dias.reduce((t, d) => t + d.pedidos.length, 0), 5);
+test("colagem limita o dia; o que não cabe em nenhum dia volta para a carteira; pedido menor aproveita a folga", () => {
+  const pedidos = [pedido(1, 600, "2026-11-01", "Sem pintura", "TR40", true), pedido(1, 600, "2026-11-02", "Sem pintura", "TR40", true), pedido(1, 600, "2026-11-03", "Sem pintura", "TR40", true), pedido(1, 300, "2026-11-04")];
+  const r = distribuirNosDias(pedidos, ["2026-12-07", "2026-12-08"], CAP);
+  assert.deepEqual(r.dias.map((d) => d.setores.colagem.m2), [600, 600]);
+  assert.equal(r.naoCouberam.length, 1);
+  assert.equal(r.dias.reduce((t, d) => t + d.pedidos.length, 0), 3);
+  assert.ok(r.dias.every((d) => d.setores.corte.m2 <= 1500));
+  assert.ok(r.avisos.some((a) => a.includes("voltaram para a próxima semana")));
+});
+
+test("pedido maior que um dia ocupa um dia vazio sozinho e avisa", () => {
+  const r = distribuirNosDias([pedido(1, 200, null), pedido(1, 2000, null)], ["2026-12-07", "2026-12-08"], CAP);
+  assert.equal(r.dias[1].pedidos.length, 1);
+  assert.equal(r.dias[1].setores.corte.m2, 2000);
+  assert.ok(r.avisos.some((a) => a.includes("capacidade de um dia")));
+});
+
+test("encaixa pedidos da reserva na folga dos dias, na região dele e com preferência", () => {
+  const r = distribuirNosDias([pedido(11, 1400, "2026-11-01"), pedido(1, 1000, "2026-11-05")], ["2026-12-07", "2026-12-08"], CAP);
+  const semRecebivel = pedido(1, 400, null);
+  const comRecebivel = { ...pedido(1, 400, null), aReceber: 500 };
+  const grande = pedido(1, 900, null);
+  const encaixados = encaixarNaFolga(r, [grande, semRecebivel, comRecebivel], { preferir: (p) => p.aReceber > 1 });
+  assert.deepEqual(encaixados.map((p) => p.codigo), [comRecebivel.codigo]); // preferido; depois disso não cabe mais nada
+  assert.equal(r.dias[1].setores.corte.m2, 1400); // foi para o dia da região Sorocaba
+  assert.ok(r.dias.every((d) => d.setores.corte.m2 <= 1500));
 });
 
 test("sequência do dia: perfil, depois cor do claro ao escuro", () => {
-  const r = distribuirNosDias([pedido(1, 10, null, "Preto"), pedido(1, 10, null, "Branco"), pedido(1, 10, null, "Sem pintura")], ["2026-12-07"], 1000);
+  const r = distribuirNosDias([pedido(1, 10, null, "Preto"), pedido(1, 10, null, "Branco"), pedido(1, 10, null, "Sem pintura")], ["2026-12-07"], CAP);
   assert.deepEqual(r.dias[0].pedidos.map((p) => p.itens[0].cor), ["Sem pintura", "Branco", "Preto"]);
   assert.ok(ordemDaCor("Branco + Ceramica") > ordemDaCor("Branco"));
   assert.equal(ordemDaCor("Cor a definir"), 99);

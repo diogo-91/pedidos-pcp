@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agruparSemana, montarSemana, nomeDaCor, perfilDoProduto, regiaoDaRota } from "../src/programacao-semanal.mjs";
+import { agruparSemana, capacidadeDaSemana, cargaDosSetores, materiaisComMargem, montarSemana, nomeDaCor, perfilDoProduto, regiaoDaRota } from "../src/programacao-semanal.mjs";
 
 const params = { bobinaKgPorSemana: 1000, kgPorMetroDeChapa: 3.2, dataDeCorte: "2026-12-03", maximoAntigos: 0.3, minimoComRecebivel: 0.7, recebivelMinimo: 1 };
 let n = 0;
@@ -81,4 +81,34 @@ test("material da semana: bobina por perfil, chapa forro por cor, EPS × PIR, co
   assert.deepEqual(m.tintaPorCor, [{ nome: "Branco", quantidade: 2 }]);
   assert.equal(nucleoDoProduto("TELHA SANDUICHE"), "EPS");
   assert.equal(corDoForro("TELHA FORRO METÁLICO (BRANCO) TR40"), "Branco");
+});
+
+test("carga dos setores: corte só telha, pintura com tinta (inclui serviço), colagem com cola, expedição tudo que sai", () => {
+  const c = cargaDosSetores({ itens: [
+    { bobinaKg: 640, metros: 100, colaTubos: 4, tintas: [{ cor: "BRANCO", kg: 20 }] }, // sanduíche pintado
+    { bobinaKg: 320, metros: 100, colaTubos: 0, tintas: [] }, // simples sem pintura
+    { bobinaKg: 0, metros: 50, colaTubos: 0, tintas: [{ cor: "PRETO", kg: 10 }] }, // serviço de pintura
+  ] });
+  assert.deepEqual(c, { corte: 200, pintura: 150, colagem: 100, expedicao: 250, logistica: 250 });
+  assert.deepEqual(capacidadeDaSemana(4), { corte: 6000, pintura: 4000, colagem: 4000, expedicao: 6000, logistica: 6000 });
+});
+
+test("a capacidade da semana por setor limita a seleção antes da bobina e avisa", () => {
+  const comCola = (kg) => pedido("2026-12-05", kg, 100, { itens: [{ perfil: "TR40", cor: "Sem pintura", bobinaKg: kg, metros: kg / 6.4, colaTubos: 1 }] });
+  const carteira = Array.from({ length: 10 }, () => comCola(64)); // 10 m de colagem cada
+  const limites = { corte: 1000, pintura: 1000, colagem: 50, expedicao: 1000, logistica: 1000 };
+  const s = montarSemana(carteira, { ...params, capacidadeDaSemana: limites });
+  assert.equal(s.resumo.pedidos, 5);
+  assert.equal(s.resumo.setores.colagem.m2, 50);
+  assert.equal(s.resumo.setores.colagem.ocupacao, 100);
+  assert.ok(s.avisos.some((a) => a.includes("Colagem") && a.includes("limitou")));
+});
+
+test("material com 10% de segurança", () => {
+  const m = materiaisComMargem({ bobinaKg: 1000, bobinaPorPerfil: [{ nome: "TR25", quantidade: 1000 }], chapaForroM: 0, chapaForroPorCor: [], epsM: 101, pirM: 0, colaTubos: 9, tintaKg: 50, tintaPorCor: [{ nome: "Branco", quantidade: 50 }] }, 0.1);
+  assert.equal(m.bobinaKg, 1100);
+  assert.equal(m.bobinaPorPerfil[0].quantidade, 1100);
+  assert.equal(m.epsM, 112); // 111,1 arredonda para cima
+  assert.equal(m.colaTubos, 10); // 9,9 → 10
+  assert.equal(m.tintaKg, 55);
 });

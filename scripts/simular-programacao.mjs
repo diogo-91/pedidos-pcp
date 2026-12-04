@@ -6,8 +6,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { config } from "../src/config.mjs";
 import { rotaDaCidade } from "../src/rotas.mjs";
-import { distribuirNosDias, estimarRota, PARAMETROS_LOGISTICA } from "../src/programacao-diaria.mjs";
-import { agruparSemana, materiaisDaSemana, montarSemana, nomeDaCor, perfilDoProduto, regiaoDaRota, PARAMETROS_SEMANA } from "../src/programacao-semanal.mjs";
+import { distribuirNosDias, encaixarNaFolga, estimarRota, MARGEM_DE_MATERIAL, PARAMETROS_LOGISTICA } from "../src/programacao-diaria.mjs";
+import {
+  agruparSemana, CAPACIDADE_DIARIA, capacidadeDaSemana, materiaisComMargem, materiaisDaSemana, montarSemana, nomeDaCor, perfilDoProduto,
+  regiaoDaRota, resumirSemana, PARAMETROS_SEMANA,
+} from "../src/programacao-semanal.mjs";
 
 const [saida, ...semanas] = process.argv.slice(2);
 const db = new DatabaseSync(config.arquivoBanco, { readOnly: true });
@@ -112,19 +115,52 @@ function cargas(pedidosDoDia) {
 const resultado = [];
 for (const s of semanas) {
   const [nome, inicio, diasTexto] = s.split("|");
-  const semana = montarSemana(carteira, PARAMETROS_SEMANA);
-  const diario = distribuirNosDias(semana.pedidos, diasTexto.split(","), PARAMETROS_SEMANA.bobinaKgPorSemana, PARAMETROS_LOGISTICA);
-  const dias = diario.dias.map((d) => ({
-    dia: d.dia, carrega: proximoDiaUtil(d.dia), bobinaKg: d.bobinaKg, m2: Math.round(d.pedidos.reduce((t, p) => t + telha(p), 0)), regioes: d.regioes,
-    pedidos: d.pedidos.map((p) => ({ codigo: p.codigo, cliente: p.cliente, cidade: p.cidade, rotaNumero: p.rotaNumero, regiao: regiaoDaRota(p.rotaNumero), prazo: p.prazo, bobinaKg: p.bobinaKg, m2: telha(p),
-      perfil: [...new Set(p.itens.filter((i) => i.bobinaKg > 0).map((i) => i.perfil))].join(" / "), cor: [...new Set(p.itens.filter((i) => i.bobinaKg > 0).map((i) => i.cor))].join(" / "), novo: p.dataEmissao >= PARAMETROS_SEMANA.dataDeCorte })),
-    cargas: cargas(d.pedidos),
-  }));
-  resultado.push({ nome, inicio, metaDiaria: diario.meta, dias, ...semana.resumo, avisos: semana.avisos, grupos: agruparSemana(semana.pedidos), materiais: materiaisDaSemana(semana.pedidos),
-    pedidos: semana.pedidos.map((p) => ({ ...p, regiao: regiaoDaRota(p.rotaNumero), novo: p.dataEmissao >= PARAMETROS_SEMANA.dataDeCorte, temRecebivel: p.aReceber > PARAMETROS_SEMANA.recebivelMinimo })) });
-  const usados = new Set(semana.pedidos.map((p) => p.numero));
+  const diasDaSemana = diasTexto.split(",");
+  const paramsSemana = { ...PARAMETROS_SEMANA, capacidadeDaSemana: capacidadeDaSemana(diasDaSemana.length) };
+  const semana = montarSemana(carteira, paramsSemana);
+  const diario = distribuirNosDias(semana.pedidos, diasDaSemana, CAPACIDADE_DIARIA);
+  const foraDosDias = new Set(diario.naoCouberam);
+  const programados = semana.pedidos.filter((p) => !foraDosDias.has(p));
+  // Folga que sobrou nos dias: encaixa os próximos da fila (novos primeiro), dentro das 30 t, sem baixar de 70% com
+  // recebível (abaixo disso, só entra quem tem recebível).
+  const temRecebivel = (p) => p.aReceber > PARAMETROS_SEMANA.recebivelMinimo;
+  let kgSemana = programados.reduce((t, p) => t + p.bobinaKg, 0);
+  const reserva = [...semana.sobra.novos, ...semana.sobra.antigos].filter((p) => !foraDosDias.has(p));
+  const encaixados = encaixarNaFolga(diario, reserva, {
+    // a folga é extra: não pode derrubar a semana para baixo de 70% com recebível
+    podeEntrar: (p) => kgSemana + p.bobinaKg <= PARAMETROS_SEMANA.bobinaKgPorSemana &&
+      (temRecebivel(p) || programados.filter(temRecebivel).length / (programados.length + 1) >= PARAMETROS_SEMANA.minimoComRecebivel - 1e-9),
+    preferir: (p) => temRecebivel(p) && programados.filter(temRecebivel).length / Math.max(1, programados.length) < PARAMETROS_SEMANA.minimoComRecebivel,
+    aoEncaixar: (p) => {
+      programados.push(p);
+      kgSemana += p.bobinaKg;
+    },
+  });
+  const { resumo, avisos } = resumirSemana(programados, paramsSemana);
+  const dias = diario.dias.map((d) => {
+    const materiais = materiaisDaSemana(d.pedidos);
+    return {
+      dia: d.dia, carrega: proximoDiaUtil(d.dia), bobinaKg: d.bobinaKg, m2: Math.round(d.pedidos.reduce((t, p) => t + telha(p), 0)), regioes: d.regioes, setores: d.setores,
+      materiais, materiaisComMargem: materiaisComMargem(materiais, MARGEM_DE_MATERIAL),
+      pedidos: d.pedidos.map((p) => ({ codigo: p.codigo, cliente: p.cliente, cidade: p.cidade, rotaNumero: p.rotaNumero, regiao: regiaoDaRota(p.rotaNumero), prazo: p.prazo, bobinaKg: p.bobinaKg, m2: telha(p),
+        perfil: [...new Set(p.itens.filter((i) => i.bobinaKg > 0).map((i) => i.perfil))].join(" / "), cor: [...new Set(p.itens.filter((i) => i.bobinaKg > 0).map((i) => i.cor))].join(" / "), novo: p.dataEmissao >= PARAMETROS_SEMANA.dataDeCorte })),
+      cargas: cargas(d.pedidos),
+    };
+  });
+  const materiais = materiaisDaSemana(programados);
+  resultado.push({ nome, inicio, capacidadeDiaria: CAPACIDADE_DIARIA, margemDeMaterial: MARGEM_DE_MATERIAL, dias, ...resumo,
+    avisos: [...avisos, ...semana.avisos.filter((a) => a.includes("passa de 30 t")), ...diario.avisos,
+      ...(encaixados.length ? [`${encaixados.length} pedido(s) da fila encaixados na folga dos dias: ${encaixados.map((p) => p.codigo).join(", ")}.`] : [])],
+    grupos: agruparSemana(programados), materiais, materiaisComMargem: materiaisComMargem(materiais, MARGEM_DE_MATERIAL),
+    pedidos: programados.map((p) => ({ ...p, regiao: regiaoDaRota(p.rotaNumero), novo: p.dataEmissao >= PARAMETROS_SEMANA.dataDeCorte, temRecebivel: p.aReceber > PARAMETROS_SEMANA.recebivelMinimo })) });
+  const usados = new Set(programados.map((p) => p.numero));
   carteira = carteira.filter((p) => !usados.has(p.numero));
 }
 writeFileSync(saida, JSON.stringify({ geradoEm: new Date().toISOString(), ultimaSync, parametros: PARAMETROS_SEMANA, logistica: PARAMETROS_LOGISTICA, totalCarteira, semanas: resultado }, null, 1));
-for (const s of resultado) console.log(`${s.nome}: ${s.pedidos.length} pedidos (${s.novos} novos / ${s.antigos} antigos, ${s.comRecebivel} com recebível) · ${s.bobinaKg} kg (${s.ocupacao}%) · ${s.metrosDeTelha} m² de telha${s.avisos.length ? " · avisos: " + s.avisos.length : ""}`);
+for (const s of resultado) {
+  const setores = Object.entries(s.setores).map(([k, u]) => `${k} ${Math.round(u.m2)}/${u.capacidade}`).join(", ");
+  console.log(`${s.nome}: ${s.pedidos.length} pedidos (${s.novos} novos / ${s.antigos} antigos, ${s.comRecebivel} com recebível) · ${s.bobinaKg} kg (${s.ocupacao}%) · ${s.metrosDeTelha} m² · ${setores}`);
+  for (const a of s.avisos) console.log("   aviso:", a);
+  for (const d of s.dias) console.log(`   ${d.dia}: ${d.pedidos.length} ped · ` + Object.entries(d.setores).map(([k, u]) => `${k} ${Math.round(u.m2)}`).join(" "));
+}
 console.log("carteira:", totalCarteira, "sincronizado em", ultimaSync);

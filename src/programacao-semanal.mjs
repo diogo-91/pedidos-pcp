@@ -10,6 +10,55 @@ export const PARAMETROS_SEMANA = {
   recebivelMinimo: 1, // R$: abaixo disso o pedido conta como quitado
 };
 
+/**
+ * Capacidade de cada setor por dia, em m² de telha (informada pela GFERRO em 04/12/2026). A semana pode programar até
+ * capacidade × dias úteis em cada setor, além do limite de bobina.
+ */
+export const CAPACIDADE_DIARIA = { corte: 1500, pintura: 1000, colagem: 1000, expedicao: 1500, logistica: 1500 };
+export const NOMES_DOS_SETORES = { corte: "Corte", pintura: "Pintura", colagem: "Colagem", expedicao: "Expedição", logistica: "Logística" };
+
+/** Capacidade de uma semana com `dias` dias úteis. */
+export function capacidadeDaSemana(dias, diaria = CAPACIDADE_DIARIA) {
+  return Object.fromEntries(Object.entries(diaria).map(([setor, m]) => [setor, m * dias]));
+}
+
+/**
+ * m² que o pedido ocupa em cada setor: corte = telha (item que consome bobina); pintura = item com tinta (inclui
+ * serviço de pintura); colagem = item com cola (sanduíche, semi, forro); expedição e logística = tudo que sai da fábrica
+ * produzido (telha e serviço de pintura).
+ */
+export function cargaDosSetores(pedido) {
+  const c = Object.fromEntries(Object.keys(CAPACIDADE_DIARIA).map((s) => [s, 0]));
+  for (const i of pedido.itens ?? []) {
+    const m = i.metros ?? 0;
+    const pintado = i.tintas ? i.tintas.length > 0 : Boolean(i.cor) && !/sem pintura/i.test(i.cor);
+    if (i.bobinaKg > 0) c.corte += m;
+    if (pintado) c.pintura += m;
+    if (i.colaTubos > 0) c.colagem += m;
+    if (i.bobinaKg > 0 || pintado) {
+      c.expedicao += m;
+      c.logistica += m;
+    }
+  }
+  return c;
+}
+
+const somarSetores = (pedidos) => {
+  const total = Object.fromEntries(Object.keys(CAPACIDADE_DIARIA).map((s) => [s, 0]));
+  for (const p of pedidos) for (const [s, m] of Object.entries(cargaDosSetores(p))) total[s] += m;
+  return total;
+};
+
+/** Uso de cada setor frente à capacidade: { corte: { m2, capacidade, ocupacao }, ... }. */
+export function usoDosSetores(pedidos, capacidade) {
+  const total = somarSetores(pedidos);
+  return Object.fromEntries(Object.entries(capacidade).map(([s, cap]) => [s, {
+    m2: Math.round(total[s] * 10) / 10,
+    capacidade: cap,
+    ocupacao: cap ? Math.round((total[s] / cap) * 1000) / 10 : 0,
+  }]));
+}
+
 /** Região de entrega a partir do número da rota (1 a 23). */
 export function regiaoDaRota(numero) {
   if (numero == null) return "Sem rota";
@@ -60,12 +109,17 @@ export function montarSemana(carteira, params = PARAMETROS_SEMANA) {
   const escolhidos = [];
   const avisos = [];
   let kg = 0;
+  const limites = params.capacidadeDaSemana ?? null;
+  const usoSetores = Object.fromEntries(Object.keys(CAPACIDADE_DIARIA).map((s) => [s, 0]));
+  const carga = new Map(candidatos.map((p) => [p, cargaDosSetores(p)]));
   const conta = () => ({
     total: escolhidos.length,
     antigos: escolhidos.filter((p) => !ehNovo(p, params)).length,
     semRecebivel: escolhidos.filter((p) => !temRecebivel(p, params)).length,
   });
-  const cabe = (p) => kg + p.bobinaKg <= params.bobinaKgPorSemana;
+  const cabe = (p) =>
+    kg + p.bobinaKg <= params.bobinaKgPorSemana &&
+    (!limites || Object.entries(limites).every(([setor, cap]) => usoSetores[setor] + carga.get(p)[setor] <= cap + 1e-9));
 
   /** Próximo da fila que cabe; se pedirRecebivel, prefere o primeiro que cabe e tem recebível. */
   const proximo = (fila, pedirRecebivel) => {
@@ -89,35 +143,51 @@ export function montarSemana(carteira, params = PARAMETROS_SEMANA) {
     if (!escolhido) break;
     escolhidos.push(escolhido);
     kg += escolhido.bobinaKg;
+    for (const [setor, m] of Object.entries(carga.get(escolhido))) usoSetores[setor] += m;
     for (const fila of Object.values(filas)) {
       const i = fila.indexOf(escolhido);
       if (i >= 0) fila.splice(i, 1);
     }
   }
 
-  const c = conta();
-  if (c.total && c.antigos / c.total > params.maximoAntigos + 1e-9) {
-    avisos.push(`Antigos acima de 30% (${c.antigos} de ${c.total}): não havia pedidos novos suficientes; a semana foi completada com antigos.`);
-  }
-  if (c.total && (c.total - c.semRecebivel) / c.total < params.minimoComRecebivel - 1e-9) {
-    avisos.push(`Só ${c.total - c.semRecebivel} de ${c.total} pedidos com recebível (meta: 70%): faltaram pedidos com valor a receber.`);
-  }
   const maiores = candidatos.filter((p) => p.bobinaKg > params.bobinaKgPorSemana);
   for (const p of maiores) avisos.push(`${p.codigo} sozinho passa de 30 t (${Math.round(p.bobinaKg)} kg): precisa ser dividido pelo PCP.`);
+  const { resumo, avisos: avisosDoResumo } = resumirSemana(escolhidos, params);
+  return { pedidos: escolhidos, sobra: { novos: filas.novos, antigos: filas.antigos }, resumo, avisos: [...avisosDoResumo, ...avisos] };
+}
 
+/** Resumo e avisos de um conjunto de pedidos da semana (proporções, bobina, metragem, recebíveis e setores). */
+export function resumirSemana(pedidos, params = PARAMETROS_SEMANA) {
+  const total = pedidos.length;
+  const antigos = pedidos.filter((p) => !ehNovo(p, params)).length;
+  const comRecebivel = pedidos.filter((p) => temRecebivel(p, params)).length;
+  const kg = pedidos.reduce((t, p) => t + p.bobinaKg, 0);
+  const avisos = [];
+  if (total && antigos / total > params.maximoAntigos + 1e-9) {
+    avisos.push(`Antigos acima de 30% (${antigos} de ${total}): não havia pedidos novos suficientes; a semana foi completada com antigos.`);
+  }
+  if (total && comRecebivel / total < params.minimoComRecebivel - 1e-9) {
+    avisos.push(`Só ${comRecebivel} de ${total} pedidos com recebível (meta: 70%): faltaram pedidos com valor a receber.`);
+  }
+  const setores = params.capacidadeDaSemana ? usoDosSetores(pedidos, params.capacidadeDaSemana) : null;
+  if (setores) {
+    const cheios = Object.entries(setores).filter(([, u]) => u.ocupacao >= 95).map(([s, u]) => `${NOMES_DOS_SETORES[s]} (${u.ocupacao.toLocaleString("pt-BR")}%)`);
+    if (cheios.length && kg < params.bobinaKgPorSemana * 0.95) {
+      avisos.push(`A capacidade de ${cheios.join(", ")} limitou a semana antes das 30 t de bobina.`);
+    }
+  }
   return {
-    pedidos: escolhidos,
-    sobra: { novos: filas.novos, antigos: filas.antigos },
     resumo: {
-      pedidos: c.total,
-      antigos: c.antigos,
-      novos: c.total - c.antigos,
-      comRecebivel: c.total - c.semRecebivel,
+      pedidos: total,
+      antigos,
+      novos: total - antigos,
+      comRecebivel,
       bobinaKg: Math.round(kg * 10) / 10,
       metrosDeChapa: Math.round((kg / params.kgPorMetroDeChapa) * 10) / 10,
-      metrosDeTelha: Math.round(escolhidos.reduce((t, p) => t + p.itens.reduce((s, i) => s + (i.bobinaKg > 0 ? i.metros ?? 0 : 0), 0), 0) * 10) / 10,
-      aReceber: Math.round(escolhidos.reduce((t, p) => t + Math.max(0, p.aReceber), 0) * 100) / 100,
+      metrosDeTelha: Math.round(pedidos.reduce((t, p) => t + p.itens.reduce((s, i) => s + (i.bobinaKg > 0 ? i.metros ?? 0 : 0), 0), 0) * 10) / 10,
+      aReceber: Math.round(pedidos.reduce((t, p) => t + Math.max(0, p.aReceber), 0) * 100) / 100,
       ocupacao: Math.round((kg / params.bobinaKgPorSemana) * 1000) / 10,
+      setores,
     },
     avisos,
   };
@@ -207,5 +277,22 @@ export function materiaisDaSemana(pedidos) {
     colaTubos: Math.ceil(cola - 1e-9),
     tintaKg: Math.round([...tintaPorCor.values()].reduce((t, v) => t + v, 0) * 10) / 10,
     tintaPorCor: lista(tintaPorCor),
+  };
+}
+
+/** Material com margem de segurança (ex.: 0,10 = 10% a mais). Isolante e cola arredondados para cima. */
+export function materiaisComMargem(m, margem) {
+  const f = 1 + margem;
+  const lista = (l, casas = 1) => l.map((x) => ({ ...x, quantidade: Math.round(x.quantidade * f * 10 ** casas) / 10 ** casas }));
+  return {
+    bobinaKg: Math.round(m.bobinaKg * f * 10) / 10,
+    bobinaPorPerfil: lista(m.bobinaPorPerfil),
+    chapaForroM: Math.round(m.chapaForroM * f * 10) / 10,
+    chapaForroPorCor: lista(m.chapaForroPorCor),
+    epsM: Math.ceil(m.epsM * f - 1e-9),
+    pirM: Math.ceil(m.pirM * f - 1e-9),
+    colaTubos: Math.ceil(m.colaTubos * f - 1e-9),
+    tintaKg: Math.round(m.tintaKg * f * 10) / 10,
+    tintaPorCor: lista(m.tintaPorCor),
   };
 }

@@ -19,6 +19,31 @@
 - Pedido sem consumo de bobina (revenda, forro PVC, acessório sem regra) não ocupa o limite e não entra na contagem
   da programação de produção.
 
+## Capacidade dos setores por dia (definida pela GFERRO em 04/12/2026)
+
+| Setor | Capacidade por dia | O que conta |
+|---|---|---|
+| Corte | 1.500 m² | toda telha (item que consome bobina) |
+| Pintura | 1.000 m² | item com tinta, inclusive serviço de pintura |
+| Colagem | 1.000 m² | item com cola: sanduíche, semi e forro |
+| Expedição | 1.500 m² | tudo que sai produzido (telha e serviço de pintura) |
+| Logística | 1.500 m² | tudo que sai produzido (carrega no dia útil seguinte) |
+
+- **Nenhum dia passa da capacidade de nenhum setor.** A semana pode programar até capacidade × dias úteis em cada
+  setor (semana de 5 dias: corte 7.500 m², colagem 5.000 m²…; semana de 4 dias: corte 6.000 m², colagem 4.000 m²…).
+- A semana para no que vier primeiro: **30 t de bobina** ou **a capacidade de algum setor** (o gargalo). Com muito
+  sanduíche e forro, o gargalo costuma ser a **colagem**; em semana de 4 dias, o **corte**.
+- Pedido maior que a capacidade de um dia ocupa um dia sozinho e gera aviso (o PCP decide se divide em dois dias).
+- Se, ao dividir nos dias, um pedido não couber em nenhum dia, ele **volta para a carteira** (entra na semana
+  seguinte). A folga que sobra nos dias é preenchida com os próximos pedidos da fila, dentro das 30 t e **sem baixar
+  de 70% com recebível**.
+
+## Material com 10% de segurança
+
+- O material de **cada dia** é calculado pelas fórmulas de `04` e recebe **10% a mais por segurança** (perda,
+  refugo, retrabalho). EPS, PIR e cola arredondados para cima.
+- O relatório mostra o material do dia com a margem e, na semana, o total com margem e o necessário sem margem.
+
 ## Mistura: 30% antigos × 70% novos (contada em **número de pedidos**)
 
 - **Data de corte: 03/12/2026.**
@@ -59,15 +84,17 @@ a lista de pedidos **agrupada** de três formas:
 1. Carteira candidata: pedidos **Liberados**, nº ≥ 1.280, sem baixa local, com consumo de bobina > 0, ainda não
    programados em outra semana. Pedido parcial entra só com o saldo.
 2. Separe em **novos** e **antigos**; ordene cada grupo como acima.
-3. Vá adicionando pedidos enquanto couber nos 30.000 kg:
+3. Vá adicionando pedidos enquanto couber nos 30.000 kg **e** na capacidade da semana de cada setor:
    - escolha **novo** se houver e se adicionar um antigo passaria de 30% de antigos; senão, antigo;
    - se adicionar um pedido **sem** recebível passaria de 30% sem recebível e houver no grupo um que tenha, pegue
      o próximo que tenha recebível;
    - pedido que não cabe no que resta de bobina é pulado (tenta o próximo).
 4. Acabaram os novos → completa com antigos (regra acima).
-5. Gere os agrupamentos e o resumo, com os alertas (proporções fora da regra, pedidos atrasados que ficaram de fora,
-   pedido maior que a semana).
-6. A programação é **proposta**: o PCP aprova antes de valer.
+5. Divida nos dias: regiões mais urgentes primeiro e cada região junta; o pedido vai para o primeiro dia em que cabe
+   em todos os setores; o que não couber volta para a carteira; a folga dos dias recebe os próximos da fila.
+6. Gere os agrupamentos, o resumo, o uso dos setores e o material do dia com 10%, com os alertas (proporções fora da
+   regra, setor gargalo, pedidos que voltaram, pedido maior que a semana ou que o dia).
+7. A programação é **proposta**: o PCP aprova antes de valer.
 
 ## Parâmetros
 
@@ -79,3 +106,5 @@ a lista de pedidos **agrupada** de três formas:
 | Máximo de pedidos antigos | 30% dos pedidos da semana |
 | Mínimo de pedidos com recebível | 70% dos pedidos da semana |
 | Recebível mínimo para contar | R$ 1,00 |
+| Capacidade por dia | corte 1.500 · pintura 1.000 · colagem 1.000 · expedição 1.500 · logística 1.500 m² |
+| Margem de segurança do material | 10% por dia |
