@@ -1,0 +1,41 @@
+# 10 — Glossário
+
+- **ATC (apparent tardiness cost)**: regra de sequenciamento que pesa valor do pedido e urgência.
+- **Backward / forward scheduling**: programar de trás para frente (a partir do prazo) / para frente (o mais cedo possível).
+- **Baixa local**: pedido encerrado só no nosso banco (entregue/cancelado na operação), com o Nomus ainda Liberado.
+- **Bobina**: rolo de aço (galvalume natural ou pré-pintado) de onde sai a chapa da telha; consumo em kg.
+- **Buffer / pulmão**: estoque de tempo antes do gargalo para ele nunca parar.
+- **Capacidade demonstrada**: o que o setor de fato produziu em média; base realista para programar.
+- **Carteira**: pedidos liberados ainda não entregues.
+- **Clarke-Wright (economias)**: heurística de roteirização que junta viagens pela economia de km.
+- **CR (razão crítica)**: (prazo − hoje) ÷ tempo restante; < 1 = vai atrasar.
+- **CRP / RCCP**: planejamento de capacidade detalhado / grosseiro.
+- **DBR (drum-buffer-rope)**: tambor-pulmão-corda, programação pela restrição (TOC).
+- **EDD (earliest due date)**: prioriza o prazo mais cedo.
+- **EOQ (lote econômico)**: √(2DS/H).
+- **EPS**: poliestireno expandido (isopor) usado no miolo da sanduíche/forro; bloco de 1,0 × 1,2 × 2,0 m rende 84 m de placa.
+- **FIFO / PEPS**: primeiro que entra, primeiro que sai (pedidos, estoque, expedição).
+- **Formato 2**: regra GFERRO de prazo por % pago e contrato (60/40/7–10 dias úteis).
+- **Gargalo**: setor com maior carga ÷ capacidade; dita o ritmo da fábrica.
+- **Heijunka**: nivelamento do mix de produção ao longo do período.
+- **Horizonte congelado**: período em que a programação não muda sem motivo forte.
+- **Lead time**: tempo total do pedido (fila + setup + processo + espera + transporte).
+- **Lei de Little**: WIP = throughput × lead time.
+- **LIFO na carroceria**: carregar na ordem inversa da entrega.
+- **MPS / MRP**: plano mestre de produção / planejamento das necessidades de material.
+- **MTO / MTS / ATO**: produzir sob pedido / para estoque / montar sob pedido.
+- **OEE**: disponibilidade × desempenho × qualidade.
+- **OS (ordem de serviço)**: ordem de produção do Nomus, com roteiro de etapas (corte, pintura, colagem...).
+- **OTIF**: on time in full — no prazo e completo.
+- **Ponto de pedido**: saldo em que se dispara a compra.
+- **Razão crítica**: ver CR.
+- **Roteiro (de fabricação)**: sequência de etapas/centros de trabalho de um produto.
+- **Roteirização**: definição de cargas, veículos e ordem de paradas das entregas (VRP).
+- **Setup**: troca/preparação de máquina entre produtos diferentes.
+- **SMED**: troca rápida de ferramenta (separar setup interno e externo).
+- **SPT**: menor tempo de processo primeiro.
+- **TOC**: teoria das restrições.
+- **TR25 / TR40**: perfis trapezoidais de telha (25 e 40 mm de altura de onda).
+- **VRP / CVRP / VRPTW**: problema de roteamento de veículos / com capacidade / com janelas de tempo.
+- **WIP**: trabalho em processo.
+- **ZMRC**: zona de restrição de circulação de caminhões (São Paulo capital).
