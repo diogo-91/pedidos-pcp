@@ -5,6 +5,7 @@
 import { config } from "./config.mjs";
 import { abrirBanco, emTransacao } from "./db.mjs";
 import { calcularItem, PARAMETROS_PADRAO, totalDoPedido } from "./calculo.mjs";
+import { quantidadeRestante } from "./andamento-parcial.mjs";
 
 const db = abrirBanco(config.arquivoBanco);
 
@@ -13,7 +14,7 @@ for (const r of db.prepare("SELECT chave, valor FROM parametro_calculo").all()) 
 
 const itens = db
   .prepare(
-    `SELECT i.id, i.pedido_id, i.quantidade, i.info_adicional, i.observacoes, i.item, pr.descricao, pr.unidade
+    `SELECT i.id, i.pedido_id, p.numero AS pedido_numero, i.quantidade, i.info_adicional, i.observacoes, i.item, pr.descricao, pr.unidade
      FROM pedido_item i
      JOIN pedido p ON p.id = i.pedido_id
      LEFT JOIN produto pr ON pr.id = i.id_produto
@@ -35,7 +36,8 @@ emTransacao(db, () => {
 
   for (const it of itens) {
     const r = calcularItem(
-      { descricao: it.descricao, unidade: it.unidade, quantidade: it.quantidade, textos: `${it.info_adicional} ${it.observacoes}` },
+      // Pedido parcialmente entregue (lançamento manual): calcula só o que falta produzir.
+      { descricao: it.descricao, unidade: it.unidade, quantidade: quantidadeRestante(it.pedido_numero, it.quantidade), textos: `${it.info_adicional} ${it.observacoes}` },
       params
     );
     insItem.run({

@@ -16,6 +16,7 @@ import { calcularItem, dividirTinta, PARAMETROS_PADRAO, totalDoPedido } from "./
 import { criarAtualizador } from "./atualizador.mjs";
 import { criarAssistente, ErroAssistente } from "./assistente.mjs";
 import { criarConsulta } from "./consulta-ia.mjs";
+import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
 
 const MINIMO = config.pedidoMinimo;
 
@@ -156,7 +157,7 @@ function listaPedidos(modo = "nao") {
      ORDER BY primeira_entrega, p.numero`,
     { hoje, liberado: config.statusLiberado, minimo: config.pedidoMinimo }
   );
-  return { hoje, pedidos: linhas.map((r) => ({ ...comRota(r), financeiro: situacaoFinanceira(r) })) };
+  return { hoje, pedidos: linhas.map((r) => ({ ...comRota(r), financeiro: situacaoFinanceira(r), andamento_parcial: andamentoParcialDoPedido(r.numero) })) };
 }
 
 // Fila de pedidos com itens em "Aguardando liberação" (status 1): ainda não são carteira. Mesmo corte de número mínimo da carteira.
@@ -258,7 +259,7 @@ function detalhePedido(id) {
     }
   }
   const baixa = um("SELECT situacao, origem, motivo, baixado_em FROM baixa_pedido WHERE numero = :n", { n: p.numero }) ?? null;
-  return { hoje, pedido: p, baixa, rota: comRota(p).rota, enderecos, entrada, financeiro: { ...resumoFin, situacao: situacaoFinanceira(resumoFin) }, itens, parcelas, contas, material, tintaPorCor };
+  return { hoje, pedido: p, andamento_parcial: andamentoParcialDoPedido(p.numero), baixa, rota: comRota(p).rota, enderecos, entrada, financeiro: { ...resumoFin, situacao: situacaoFinanceira(resumoFin) }, itens, parcelas, contas, material, tintaPorCor };
 }
 
 function materiaisDaCarteira() {

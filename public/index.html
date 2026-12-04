@@ -72,6 +72,7 @@
 
   .badge { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
   .b-red { background: var(--red-bg); color: var(--red); } .b-amber { background: var(--amber-bg); color: var(--amber); }
+  .b-blue { background: #e0f2fe; color: #075985; }
   .b-green { background: var(--green-bg); color: var(--green); } .b-gray { background: var(--gray-bg); color: var(--gray); }
   .b-blue { background: var(--accent-bg); color: var(--accent-text); }
   .alerta-txt { color: var(--red); font-weight: 600; }
@@ -297,6 +298,8 @@ const dias = (de, ate) => Math.round((Date.parse(ate + "T00:00:00") - Date.parse
 const norm = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const TIPOS = { SANDUICHE: "Sanduíche", SIMPLES: "Simples", SEMI: "Semi-sanduíche", FORRO: "Forro", FORRO_PVC: "Forro PVC", PAINEL: "Painel", ACESSORIO: "Acessórios", SERVICO_PINTURA: "Serviço de pintura", REVENDA: "Revenda", SEM_PRODUTO: "Sem produto" };
 const STATUS_ITEM = { 1: "Aguardando liberação", 2: "Liberado", 3: "Atendido parcial", 4: "Atendido total" };
+// Pedido do qual parte já foi produzida e entregue (lançamento manual): o resto continua na carteira, com o material só do saldo.
+const chipParcial = (a) => a ? `<div class="small"><span class="badge b-blue" title="${esc(n0.format(a.entregue))} m² já produzidos e entregues em ${esc(a.data.split("-").reverse().join("/"))}; faltam ${esc(n0.format(a.saldo))} m². Lançamento manual, não baixado no Nomus.">Parcial: ${esc(n0.format(a.entregue))} de ${esc(n0.format(a.total))} m² entregues · saldo ${esc(n0.format(a.saldo))} m²</span></div>` : "";
 const FIN = {
   vencido: ["Vencido", "b-red"], a_vencer: ["A vencer", "b-amber"], quitado: ["Quitado", "b-green"], sem_titulo: ["Sem título", "b-gray"],
 };
@@ -505,7 +508,7 @@ function atualizar() {
     $("#corpo").innerHTML = lista.map((p) => {
       const [fr, fc] = FIN[p.financeiro];
       return `<tr tabindex="0" data-id="${p.id}">
-        <td class="nw"><b>${esc(p.codigo)}</b>${p.baixa_situacao ? `<div class="small"><span class="badge b-gray" title="Baixa ${esc(p.baixa_origem)}">${esc(p.baixa_situacao)}</span></div>` : ""}</td>
+        <td class="nw"><b>${esc(p.codigo)}</b>${chipParcial(p.andamento_parcial)}${p.baixa_situacao ? `<div class="small"><span class="badge b-gray" title="Baixa ${esc(p.baixa_origem)}">${esc(p.baixa_situacao)}</span></div>` : ""}</td>
         <td class="cli"><b>${esc(p.cliente || "—")}</b>${p.telefone ? `<div class="small muted">${esc(p.telefone)}</div>` : ""}</td>
         <td class="end">${esc(p.endereco_completo || "Sem endereço no cadastro")}</td>
         <td>${rotaHtml(p)}</td>
@@ -624,6 +627,7 @@ function htmlDetalhe(d) {
   <div class="painel-topo">
     <div>
       <h2>${esc(p.codigo)} · ${esc(p.cliente || "Cliente sem cadastro")}</h2>
+      ${chipParcial(p.andamento_parcial)}
       <div class="small muted">${esc([p.municipio, p.uf].filter(Boolean).join("/"))}${p.telefone ? " · " + esc(p.telefone) : ""}</div>
     </div>
     <span class="badge ${fc}">${fr}</span>
