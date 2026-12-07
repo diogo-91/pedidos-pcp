@@ -17,6 +17,7 @@ import { criarAtualizador } from "./atualizador.mjs";
 import { criarAssistente, ErroAssistente } from "./assistente.mjs";
 import { criarConsulta } from "./consulta-ia.mjs";
 import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
+import { gerarProgramacao } from "./programacao.mjs";
 
 const MINIMO = config.pedidoMinimo;
 
@@ -398,6 +399,17 @@ function iniciarPergunta(mensagens) {
   return id;
 }
 
+// Programação proposta (calculada na hora, nada é gravado). Guardada por mês até a próxima sincronização ou 10 minutos.
+const cacheProgramacao = new Map();
+function programacaoDoMes(mes) {
+  const sync = db.prepare("SELECT MAX(finalizado_em) AS m FROM sync_run WHERE status = 'ok'").get().m;
+  const guardada = cacheProgramacao.get(mes);
+  if (guardada && guardada.sync === sync && Date.now() - guardada.em < 10 * 60_000) return guardada.dado;
+  const dado = gerarProgramacao(db, { mes });
+  cacheProgramacao.set(mes, { sync, em: Date.now(), dado });
+  return dado;
+}
+
 function enviarJson(res, status, corpo) {
   const texto = JSON.stringify(corpo);
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
@@ -484,6 +496,14 @@ const servidor = http.createServer((req, res) => {
     if (url.pathname === "/api/materiais/pedidos") return enviarJson(res, 200, { pedidos: materiaisPorPedido() });
     if (url.pathname === "/api/materiais/itens") return enviarJson(res, 200, materiaisPorItem());
     if (url.pathname === "/api/sync") return enviarJson(res, 200, infoSincronizacao());
+    if (url.pathname === "/api/programacao") {
+      try {
+        return enviarJson(res, 200, programacaoDoMes(String(url.searchParams.get("mes") ?? "")));
+      } catch (erro) {
+        if (erro?.status === 400) return enviarJson(res, 400, { erro: erro.message });
+        throw erro;
+      }
+    }
     return enviarJson(res, 404, { erro: "Não encontrado." });
   } catch (erro) {
     console.error(erro);

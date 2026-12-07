@@ -28,11 +28,23 @@ test("colagem limita o dia; o que não cabe em nenhum dia volta para a carteira;
   assert.ok(r.avisos.some((a) => a.includes("voltaram para a próxima semana")));
 });
 
-test("pedido maior que um dia ocupa um dia vazio sozinho e avisa", () => {
-  const r = distribuirNosDias([pedido(1, 200, null), pedido(1, 2000, null)], ["2026-12-07", "2026-12-08"], CAP);
-  assert.equal(r.dias[1].pedidos.length, 1);
-  assert.equal(r.dias[1].setores.corte.m2, 2000);
-  assert.ok(r.avisos.some((a) => a.includes("capacidade de um dia")));
+test("pedido maior que um dia é dividido em dias seguidos, sem passar a capacidade", () => {
+  const grande = pedido(1, 2600, null);
+  const r = distribuirNosDias([pedido(1, 200, null), grande], ["2026-12-07", "2026-12-08", "2026-12-09"], CAP);
+  assert.ok(r.dias.every((d) => d.setores.corte.m2 <= 1500));
+  const partes = r.dias.flatMap((d) => d.pedidos.filter((p) => p.parte));
+  assert.deepEqual(partes.map((p) => `${p.parte.numero}/${p.parte.de}`), ["1/2", "2/2"]);
+  assert.equal(partes[0].parte.pedido, grande);
+  assert.equal(partes.reduce((t, p) => t + p.itens[0].metros, 0), 2600);
+  assert.equal(r.naoCouberam.length, 0);
+  assert.ok(r.avisos.some((a) => a.includes("dividido em 2 dias")));
+});
+
+test("pedido dividido que não cabe inteiro na semana volta todo para a carteira", () => {
+  const grande = pedido(1, 2600, null);
+  const r = distribuirNosDias([grande], ["2026-12-07"], CAP);
+  assert.deepEqual(r.naoCouberam, [grande]);
+  assert.equal(r.dias[0].pedidos.length, 0);
 });
 
 test("encaixa pedidos da reserva na folga dos dias, na região dele e com preferência", () => {

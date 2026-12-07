@@ -88,9 +88,10 @@ test("carga dos setores: corte só telha, pintura com tinta (inclui serviço), c
     { bobinaKg: 640, metros: 100, colaTubos: 4, tintas: [{ cor: "BRANCO", kg: 20 }] }, // sanduíche pintado
     { bobinaKg: 320, metros: 100, colaTubos: 0, tintas: [] }, // simples sem pintura
     { bobinaKg: 0, metros: 50, colaTubos: 0, tintas: [{ cor: "PRETO", kg: 10 }] }, // serviço de pintura
+    { categoria: "FORRO", bobinaKg: 96, metros: 30, colaTubos: 1.2, tintas: [] }, // forro: chapa de cima no corte e chapa forro no corte/forro
   ] });
-  assert.deepEqual(c, { corte: 200, pintura: 150, colagem: 100, expedicao: 250, logistica: 250 });
-  assert.deepEqual(capacidadeDaSemana(4), { corte: 6000, pintura: 4000, colagem: 4000, expedicao: 6000, logistica: 6000 });
+  assert.deepEqual(c, { corte: 230, corteForro: 30, pintura: 150, colagem: 130, expedicao: 280, logistica: 280 });
+  assert.deepEqual(capacidadeDaSemana(4), { corte: 6000, corteForro: 1200, pintura: 4000, colagem: 4000, expedicao: 6000, logistica: 7000 });
 });
 
 test("a capacidade da semana por setor limita a seleção antes da bobina e avisa", () => {

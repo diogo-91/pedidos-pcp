@@ -7,6 +7,15 @@
 
 - Uma programação **por semana**: 4 a 5 programações por mês (ex.: Dezembro — Semana 1, Semana 2, Semana 3, Semana 4).
 - A semana vai de segunda a sexta (dias úteis). A **Semana 1 começa na primeira segunda-feira do mês** (dezembro/2026: Semana 1 = 07 a 11/12). Os dias do mês antes dessa segunda ficam na última semana do mês anterior.
+- **Dias úteis**: sem feriados (nacionais e os cadastrados em `PCP_FERIADOS`). Dezembro/2026: Semana 3 = 21 a 24/12
+  (25/12 fora); Semana 4 = 28 a 31/12 (01/01 fora).
+- **Corte adiantado em 1 dia** (definido pela GFERRO em 04/12/2026): o que é produzido (pintura, colagem, expedição)
+  num dia é **cortado no dia útil de corte anterior**. O corte trabalha de **segunda a sábado** (sem domingo e sem
+  feriado): a produção de **segunda é cortada no sábado**; a de terça, na segunda; e assim por diante. Ex.: produção de
+  segunda 07/12 → corte sábado 05/12; produção de segunda 28/12 → corte sábado 26/12. A bobina do dia precisa estar
+  disponível no dia do corte. As capacidades de corte (1.500 m) e de corte/forro (300 m) valem para cada dia de corte.
+- A semana em andamento (corte já começado) é recalculada com a carteira de agora e aparece marcada, porque a
+  programação aprovada ainda não é gravada; semanas encerradas não aparecem.
 
 ## Limite da semana: 30 t de bobina
 
@@ -19,21 +28,24 @@
 - Pedido sem consumo de bobina (revenda, forro PVC, acessório sem regra) não ocupa o limite e não entra na contagem
   da programação de produção.
 
-## Capacidade dos setores por dia (definida pela GFERRO em 04/12/2026)
+## Capacidade dos setores por dia (definida pela GFERRO em 07/12/2026)
 
 | Setor | Capacidade por dia | O que conta |
 |---|---|---|
-| Corte | 1.500 m² | toda telha (item que consome bobina) |
-| Pintura | 1.000 m² | item com tinta, inclusive serviço de pintura |
-| Colagem | 1.000 m² | item com cola: sanduíche, semi e forro |
-| Expedição | 1.500 m² | tudo que sai produzido (telha e serviço de pintura) |
-| Logística | 1.500 m² | tudo que sai produzido (carrega no dia útil seguinte) |
+| Corte | 1.500 m | toda telha (item que consome bobina) |
+| Corte/Forro | 300 m | chapa forro das telhas forro (além da chapa de cima, que conta no Corte) |
+| Pintura | 1.000 m | item com tinta, inclusive serviço de pintura |
+| Colagem | 1.000 m | item com cola: sanduíche, semi e forro |
+| Expedição | 1.500 m | tudo que sai produzido (telha e serviço de pintura) |
+| Logística | 1.750 m | tudo que sai produzido (carrega no dia útil seguinte) |
 
 - **Nenhum dia passa da capacidade de nenhum setor.** A semana pode programar até capacidade × dias úteis em cada
-  setor (semana de 5 dias: corte 7.500 m², colagem 5.000 m²…; semana de 4 dias: corte 6.000 m², colagem 4.000 m²…).
+  setor (semana de 5 dias: corte 7.500 m, corte/forro 1.500 m, colagem 5.000 m…; semana de 4 dias: corte 6.000 m,
+  corte/forro 1.200 m, colagem 4.000 m…).
 - A semana para no que vier primeiro: **30 t de bobina** ou **a capacidade de algum setor** (o gargalo). Com muito
-  sanduíche e forro, o gargalo costuma ser a **colagem**; em semana de 4 dias, o **corte**.
-- Pedido maior que a capacidade de um dia ocupa um dia sozinho e gera aviso (o PCP decide se divide em dois dias).
+  forro, o gargalo é o **corte/forro**; com muito sanduíche, a **colagem**; em semana de 4 dias, o **corte**.
+- Pedido maior que a capacidade de um dia em algum setor é **dividido em dias seguidos** e cada parte carrega no dia
+  útil seguinte (entrega parcial). Se alguma parte não couber na semana, o pedido inteiro volta para a carteira.
 - Se, ao dividir nos dias, um pedido não couber em nenhum dia, ele **volta para a carteira** (entra na semana
   seguinte). A folga que sobra nos dias é preenchida com os próximos pedidos da fila, dentro das 30 t e **sem baixar
   de 70% com recebível**.
@@ -106,5 +118,5 @@ a lista de pedidos **agrupada** de três formas:
 | Máximo de pedidos antigos | 30% dos pedidos da semana |
 | Mínimo de pedidos com recebível | 70% dos pedidos da semana |
 | Recebível mínimo para contar | R$ 1,00 |
-| Capacidade por dia | corte 1.500 · pintura 1.000 · colagem 1.000 · expedição 1.500 · logística 1.500 m² |
+| Capacidade por dia | corte 1.500 · corte/forro 300 · pintura 1.000 · colagem 1.000 · expedição 1.500 · logística 1.750 m |
 | Margem de segurança do material | 10% por dia |

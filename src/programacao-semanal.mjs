@@ -11,11 +11,11 @@ export const PARAMETROS_SEMANA = {
 };
 
 /**
- * Capacidade de cada setor por dia, em m² de telha (informada pela GFERRO em 04/12/2026). A semana pode programar até
+ * Capacidade de cada setor por dia, em metros (informada pela GFERRO em 07/12/2026). A semana pode programar até
  * capacidade × dias úteis em cada setor, além do limite de bobina.
  */
-export const CAPACIDADE_DIARIA = { corte: 1500, pintura: 1000, colagem: 1000, expedicao: 1500, logistica: 1500 };
-export const NOMES_DOS_SETORES = { corte: "Corte", pintura: "Pintura", colagem: "Colagem", expedicao: "Expedição", logistica: "Logística" };
+export const CAPACIDADE_DIARIA = { corte: 1500, corteForro: 300, pintura: 1000, colagem: 1000, expedicao: 1500, logistica: 1750 };
+export const NOMES_DOS_SETORES = { corte: "Corte", corteForro: "Corte/Forro", pintura: "Pintura", colagem: "Colagem", expedicao: "Expedição", logistica: "Logística" };
 
 /** Capacidade de uma semana com `dias` dias úteis. */
 export function capacidadeDaSemana(dias, diaria = CAPACIDADE_DIARIA) {
@@ -23,8 +23,8 @@ export function capacidadeDaSemana(dias, diaria = CAPACIDADE_DIARIA) {
 }
 
 /**
- * m² que o pedido ocupa em cada setor: corte = telha (item que consome bobina); pintura = item com tinta (inclui
- * serviço de pintura); colagem = item com cola (sanduíche, semi, forro); expedição e logística = tudo que sai da fábrica
+ * Metros que o pedido ocupa em cada setor: corte = telha (item que consome bobina); corteForro = chapa forro (item de
+ * telha forro, que além da chapa de cima tem a forro); pintura = item com tinta (inclui serviço de pintura); colagem = item com cola (sanduíche, semi, forro); expedição e logística = tudo que sai da fábrica
  * produzido (telha e serviço de pintura).
  */
 export function cargaDosSetores(pedido) {
@@ -33,6 +33,7 @@ export function cargaDosSetores(pedido) {
     const m = i.metros ?? 0;
     const pintado = i.tintas ? i.tintas.length > 0 : Boolean(i.cor) && !/sem pintura/i.test(i.cor);
     if (i.bobinaKg > 0) c.corte += m;
+    if (i.categoria === "FORRO") c.corteForro += m;
     if (pintado) c.pintura += m;
     if (i.colaTubos > 0) c.colagem += m;
     if (i.bobinaKg > 0 || pintado) {
