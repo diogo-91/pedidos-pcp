@@ -152,7 +152,8 @@ export function montarSemana(carteira, params = PARAMETROS_SEMANA) {
   }
 
   const maiores = candidatos.filter((p) => p.bobinaKg > params.bobinaKgPorSemana);
-  for (const p of maiores) avisos.push(`${p.codigo} sozinho passa de 30 t (${Math.round(p.bobinaKg)} kg): precisa ser dividido pelo PCP.`);
+  const toneladas = (params.bobinaKgPorSemana / 1000).toLocaleString("pt-BR");
+  for (const p of maiores) avisos.push(`${p.codigo} sozinho passa de ${toneladas} t (${Math.round(p.bobinaKg)} kg): precisa ser dividido pelo PCP.`);
   const { resumo, avisos: avisosDoResumo } = resumirSemana(escolhidos, params);
   return { pedidos: escolhidos, sobra: { novos: filas.novos, antigos: filas.antigos }, resumo, avisos: [...avisosDoResumo, ...avisos] };
 }
@@ -164,17 +165,19 @@ export function resumirSemana(pedidos, params = PARAMETROS_SEMANA) {
   const comRecebivel = pedidos.filter((p) => temRecebivel(p, params)).length;
   const kg = pedidos.reduce((t, p) => t + p.bobinaKg, 0);
   const avisos = [];
+  // Numa semana editada à mão (params.manual) o aviso não explica o motivo: a escolha foi do PCP.
+  const percentual = (v) => `${Math.round(v * 100)}%`;
   if (total && antigos / total > params.maximoAntigos + 1e-9) {
-    avisos.push(`Antigos acima de 30% (${antigos} de ${total}): não havia pedidos novos suficientes; a semana foi completada com antigos.`);
+    avisos.push(`Antigos acima de ${percentual(params.maximoAntigos)} (${antigos} de ${total})${params.manual ? "." : ": não havia pedidos novos suficientes; a semana foi completada com antigos."}`);
   }
   if (total && comRecebivel / total < params.minimoComRecebivel - 1e-9) {
-    avisos.push(`Só ${comRecebivel} de ${total} pedidos com recebível (meta: 70%): faltaram pedidos com valor a receber.`);
+    avisos.push(`Só ${comRecebivel} de ${total} pedidos com recebível (meta: ${percentual(params.minimoComRecebivel)})${params.manual ? "." : ": faltaram pedidos com valor a receber."}`);
   }
   const setores = params.capacidadeDaSemana ? usoDosSetores(pedidos, params.capacidadeDaSemana) : null;
   if (setores) {
     const cheios = Object.entries(setores).filter(([, u]) => u.ocupacao >= 95).map(([s, u]) => `${NOMES_DOS_SETORES[s]} (${u.ocupacao.toLocaleString("pt-BR")}%)`);
-    if (cheios.length && kg < params.bobinaKgPorSemana * 0.95) {
-      avisos.push(`A capacidade de ${cheios.join(", ")} limitou a semana antes das 30 t de bobina.`);
+    if (!params.manual && cheios.length && kg < params.bobinaKgPorSemana * 0.95) {
+      avisos.push(`A capacidade de ${cheios.join(", ")} limitou a semana antes das ${(params.bobinaKgPorSemana / 1000).toLocaleString("pt-BR")} t de bobina.`);
     }
   }
   return {

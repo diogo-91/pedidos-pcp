@@ -46,7 +46,7 @@ test("pula pedido que não cabe e tenta o próximo", () => {
 test("pedido sem bobina não entra; pedido maior que a semana gera aviso", () => {
   const s = montarSemana([pedido("2026-12-05", 0), pedido("2026-12-05", 5000)], params);
   assert.equal(s.resumo.pedidos, 0);
-  assert.ok(s.avisos.some((a) => a.includes("passa de 30 t")));
+  assert.ok(s.avisos.some((a) => a.includes("sozinho passa de 1 t")));
 });
 
 test("auxiliares: perfil, cor, região e agrupamento", () => {

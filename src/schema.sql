@@ -237,3 +237,21 @@ CREATE TABLE IF NOT EXISTS baixa_pedido (
   motivo       TEXT NOT NULL DEFAULT '',
   baixado_em   TEXT NOT NULL
 );
+
+-- Programação de produção editada/aprovada na tela (intranet). Uma linha por semana gravada: ela deixa de ser recalculada.
+-- `plano` = JSON { dias: { "AAAA-MM-DD": [numero, ...] }, pedidos: { numero: cópia do pedido no momento de gravar } }.
+-- O mesmo número em mais de um dia = pedido dividido em partes iguais. O Nomus não é alterado.
+CREATE TABLE IF NOT EXISTS programacao_semana (
+  inicio     TEXT PRIMARY KEY,          -- segunda-feira da semana
+  plano      TEXT NOT NULL,
+  salvo_em   TEXT NOT NULL,
+  salvo_por  TEXT NOT NULL DEFAULT ''
+);
+
+-- Regras da programação alteradas na tela (capacidades, 30 t, percentuais, diesel...). Sem linha = padrões do código.
+CREATE TABLE IF NOT EXISTS programacao_config (
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  dados      TEXT NOT NULL,
+  salvo_em   TEXT NOT NULL,
+  salvo_por  TEXT NOT NULL DEFAULT ''
+);

@@ -17,7 +17,8 @@ import { criarAtualizador } from "./atualizador.mjs";
 import { criarAssistente, ErroAssistente } from "./assistente.mjs";
 import { criarConsulta } from "./consulta-ia.mjs";
 import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
-import { gerarProgramacao } from "./programacao.mjs";
+import { excluirSemana, gerarProgramacao, salvarSemana } from "./programacao.mjs";
+import { restaurarConfig, salvarConfig } from "./programacao-config.mjs";
 
 const MINIMO = config.pedidoMinimo;
 
@@ -464,6 +465,32 @@ const servidor = http.createServer((req, res) => {
         .catch((erro) => {
           if (!(erro instanceof ErroAssistente)) console.error("[assistente]", erro);
           enviarJson(res, erro instanceof ErroAssistente ? erro.status : 500, { erro: erro instanceof ErroAssistente ? erro.message : "Falha inesperada no assistente." });
+        });
+      return;
+    }
+    if (req.method === "POST" && (url.pathname === "/api/programacao/semana" || url.pathname === "/api/programacao/regras")) {
+      // Gravar/descartar uma semana da programação ou alterar as regras (só no banco local; o Nomus não é alterado).
+      const origem = req.headers.origin;
+      const mesmaOrigem = !origem || new URL(origem).host === req.headers.host;
+      if (req.headers["x-pedidos"] !== "1" || !mesmaOrigem) return enviarJson(res, 403, { erro: "Requisição não permitida." });
+      lerCorpoJson(req, 100_000)
+        .then((c) => {
+          const w = escrita();
+          if (url.pathname === "/api/programacao/regras") {
+            if (c.acao === "padrao") restaurarConfig(w);
+            else salvarConfig(w, c.regras ?? {}, c.por);
+          } else if (c.acao === "excluir") {
+            excluirSemana(w, c.inicio);
+          } else {
+            salvarSemana(db, w, { inicio: c.inicio, dias: c.dias, por: c.por });
+          }
+          cacheProgramacao.clear();
+          enviarJson(res, 200, { ok: true });
+        })
+        .catch((erro) => {
+          const status = erro?.status ?? 500;
+          if (status === 500) console.error("[programacao]", erro);
+          enviarJson(res, status, { erro: status === 500 ? "Falha ao gravar a programação." : erro.message });
         });
       return;
     }

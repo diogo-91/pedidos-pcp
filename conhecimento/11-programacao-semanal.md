@@ -14,8 +14,20 @@
   feriado): a produção de **segunda é cortada no sábado**; a de terça, na segunda; e assim por diante. Ex.: produção de
   segunda 07/12 → corte sábado 05/12; produção de segunda 28/12 → corte sábado 26/12. A bobina do dia precisa estar
   disponível no dia do corte. As capacidades de corte (1.500 m) e de corte/forro (300 m) valem para cada dia de corte.
-- A semana em andamento (corte já começado) é recalculada com a carteira de agora e aparece marcada, porque a
-  programação aprovada ainda não é gravada; semanas encerradas não aparecem.
+- A semana em andamento (corte já começado) e **não gravada** é recalculada com a carteira de agora e aparece
+  marcada; semana encerrada e não gravada não aparece.
+
+## Edição manual e semana gravada (07/12/2026)
+
+- O PCP pode editar qualquer semana à mão: mudar a ordem de produção, mover o pedido de dia, dividir entre dias (partes
+  iguais), tirar da semana e incluir outro pedido da carteira.
+- A primeira edição (ou o botão "Gravar semana") **grava** a semana no banco do serviço; o Nomus não é alterado.
+- Semana gravada **não é mais recalculada**. Os pedidos dela não entram em outra semana (e um pedido não pode estar em
+  duas semanas gravadas que ainda não encerraram). "Voltar ao automático" apaga a gravação.
+- Na edição manual **vale a decisão do PCP**: passar da capacidade de um setor ou das 30 t é permitido, com aviso.
+- Pedido tirado da semana volta para a fila e o agente pode colocá-lo numa semana ainda não gravada.
+- Pedido gravado que saiu da carteira (entregue, cancelado, baixado) continua na semana, marcado e com aviso.
+- **A receber por dia**: saldo dos pedidos no dia em que a carga sai; pedido dividido conta o saldo na última parte.
 
 ## Limite da semana: 30 t de bobina
 
@@ -106,9 +118,13 @@ a lista de pedidos **agrupada** de três formas:
    em todos os setores; o que não couber volta para a carteira; a folga dos dias recebe os próximos da fila.
 6. Gere os agrupamentos, o resumo, o uso dos setores e o material do dia com 10%, com os alertas (proporções fora da
    regra, setor gargalo, pedidos que voltaram, pedido maior que a semana ou que o dia).
-7. A programação é **proposta**: o PCP aprova antes de valer.
+7. A programação é **proposta**: o PCP confere, edita se precisar e grava a semana.
 
 ## Parâmetros
+
+Os valores abaixo são o padrão. O PCP pode alterá-los na tela (botão "Regras"): capacidades, bobina por semana,
+percentuais, data de corte, margem do material, preço do diesel, km por litro e dias sem produção. O que for alterado
+fica no banco e vale no lugar do padrão.
 
 | Parâmetro | Valor |
 |---|---|
