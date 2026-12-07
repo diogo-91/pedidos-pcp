@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { abrirBanco } from "../src/db.mjs";
-import { excluirSemana, gerarProgramacao, salvarSemana } from "../src/programacao.mjs";
+import { excluirSemana, gerarProgramacao, salvarSemana, transferirPedido } from "../src/programacao.mjs";
 import { lerConfig, restaurarConfig, salvarConfig, validarConfig } from "../src/programacao-config.mjs";
 
 const AGORA = "2026-12-04T12:00:00Z";
@@ -96,4 +96,37 @@ test("regras editáveis: capacidade, dias sem produção e validação", () => {
   assert.throws(() => validarConfig({ feriados: ["2026-02-30"] }), /datas válidas/);
   restaurarConfig(db);
   assert.equal(lerConfig(db).config.capacidade.corte, 1500);
+});
+
+test("transfere para outra semana e para outro mês, gravando as duas", () => {
+  const db = banco([[1500, 100, 1000, 0], [1501, 100, 300, 0]]);
+  const transferir = (de, para, numero = 1500) => transferirPedido(db, db, { numero, de, para, por: "pcp@teste", hoje: HOJE });
+  const semana = (m, inicio) => gerarProgramacao(db, { mes: m, hoje: HOJE }).semanas.find((s) => s.inicio === inicio);
+  const numeros = (s) => s.dias.flatMap((d) => d.pedidos.map((p) => p.numero));
+  const diaDe = (s, n) => s.dias.find((d) => d.pedidos.some((p) => p.numero === n))?.dia;
+
+  // semana 1 (calculada) → terça da semana 2 (calculada): as duas ficam gravadas
+  transferir({ inicio: "2026-12-07", dia: diaDe(semana("2026-12", "2026-12-07"), 1500) }, { inicio: "2026-12-14", dia: "2026-12-15" });
+  assert.deepEqual(numeros(semana("2026-12", "2026-12-07")), [1501]);
+  assert.equal(diaDe(semana("2026-12", "2026-12-14"), 1500), "2026-12-15");
+  assert.ok(semana("2026-12", "2026-12-07").salva && semana("2026-12", "2026-12-14").salva);
+
+  // semana gravada → outro mês
+  transferir({ inicio: "2026-12-14" }, { inicio: "2027-01-04", dia: "2027-01-06" });
+  assert.deepEqual(numeros(semana("2026-12", "2026-12-14")), []);
+  assert.equal(diaDe(semana("2027-01", "2027-01-04"), 1500), "2027-01-06");
+
+  // dentro da mesma semana
+  transferir({ inicio: "2027-01-04", dia: "2027-01-06" }, { inicio: "2027-01-04", dia: "2027-01-08" });
+  assert.equal(diaDe(semana("2027-01", "2027-01-04"), 1500), "2027-01-08");
+
+  assert.throws(() => transferir({ inicio: "2026-12-14" }, { inicio: "2026-12-21", dia: "2026-12-21" }), /não está mais nessa semana/);
+  assert.throws(() => transferir({ inicio: "2027-01-04" }, { inicio: "2026-12-14", dia: "2026-12-30" }), /da própria semana/);
+});
+
+test("lista os destinos de transferência até 2 meses à frente", () => {
+  const destinos = mes(banco([[1500, 100, 0, 0]])).destinos;
+  assert.equal(destinos[0].inicio, "2026-12-07");
+  assert.deepEqual(destinos[0].dias, ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]);
+  assert.ok(destinos.some((d) => d.inicio.startsWith("2027-02")));
 });

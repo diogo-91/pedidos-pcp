@@ -17,7 +17,7 @@ import { criarAtualizador } from "./atualizador.mjs";
 import { criarAssistente, ErroAssistente } from "./assistente.mjs";
 import { criarConsulta } from "./consulta-ia.mjs";
 import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
-import { excluirSemana, gerarProgramacao, salvarSemana } from "./programacao.mjs";
+import { excluirSemana, gerarProgramacao, salvarSemana, transferirPedido } from "./programacao.mjs";
 import { restaurarConfig, salvarConfig } from "./programacao-config.mjs";
 
 const MINIMO = config.pedidoMinimo;
@@ -481,6 +481,8 @@ const servidor = http.createServer((req, res) => {
             else salvarConfig(w, c.regras ?? {}, c.por);
           } else if (c.acao === "excluir") {
             excluirSemana(w, c.inicio);
+          } else if (c.acao === "transferir") {
+            transferirPedido(db, w, { numero: c.numero, de: c.de, para: c.para, por: c.por });
           } else {
             salvarSemana(db, w, { inicio: c.inicio, dias: c.dias, por: c.por });
           }

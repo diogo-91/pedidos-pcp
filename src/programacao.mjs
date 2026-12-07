@@ -318,21 +318,21 @@ const ultimoDia = (plano) => Object.keys(plano.dias).sort().at(-1) ?? "";
 const hojeEmSaoPaulo = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const erroDeEntrada = (mensagem) => Object.assign(new Error(mensagem), { status: 400 });
 
+const semanaValida = (inicio) => /^\d{4}-\d{2}-\d{2}$/.test(String(inicio)) && diaDaSemana(inicio) === 1;
+
 /**
- * Grava a semana que começa em `inicio` como o PCP montou: `dias` = { "AAAA-MM-DD": [numero, ...] } (segunda a sábado
- * dessa semana, na ordem de produção). Pedido novo no plano precisa estar na carteira e fora de outra semana gravada.
+ * Valida a semana que o PCP montou e devolve o plano a gravar. `planos` é o estado que vale para conferir repetição:
+ * pedido novo no plano precisa estar na carteira e fora de outra semana gravada que não encerrou.
  */
-export function salvarSemana(db, escrita, { inicio, dias, por = "", hoje = hojeEmSaoPaulo() }) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(inicio)) || diaDaSemana(inicio) !== 1) throw erroDeEntrada("Semana inválida.");
+function montarPlano(planos, carteira, inicio, dias, hoje) {
+  if (!semanaValida(inicio)) throw erroDeEntrada("Semana inválida.");
   const permitidos = new Set([0, 1, 2, 3, 4, 5].map((k) => somarDias(inicio, k)));
   const entradas = Object.entries(dias ?? {});
   if (!entradas.length || !entradas.every(([d, lista]) => permitidos.has(d) && Array.isArray(lista) && lista.length <= 300 && lista.every((n) => Number.isInteger(n) && n > 0))) {
     throw erroDeEntrada("Plano inválido: os dias precisam ser da própria semana.");
   }
   const plano = { dias: Object.fromEntries(entradas.sort().map(([d, lista]) => [d, [...new Set(lista)]])), pedidos: {} };
-  const planos = lerPlanos(db);
   const anterior = planos.get(inicio);
-  const carteira = new Map(lerCarteira(db).map((p) => [p.numero, p]));
   for (const numero of numerosDoPlano(plano)) {
     for (const [outra, p] of planos) {
       if (outra !== inicio && ultimoDia(p) >= hoje && numerosDoPlano(p).has(numero)) {
@@ -343,7 +343,64 @@ export function salvarSemana(db, escrita, { inicio, dias, por = "", hoje = hojeE
     if (!pedido) throw erroDeEntrada(`O pedido ${numero} não está na carteira liberada.`);
     plano.pedidos[numero] = pedido;
   }
-  escrita.prepare("INSERT OR REPLACE INTO programacao_semana (inicio, plano, salvo_em, salvo_por) VALUES (?, ?, ?, ?)").run(inicio, JSON.stringify(plano), new Date().toISOString(), String(por).slice(0, 120));
+  return plano;
+}
+
+const inserirPlano = (escrita, inicio, plano, por) => escrita
+  .prepare("INSERT OR REPLACE INTO programacao_semana (inicio, plano, salvo_em, salvo_por) VALUES (?, ?, ?, ?)")
+  .run(inicio, JSON.stringify(plano), new Date().toISOString(), String(por).slice(0, 120));
+
+/**
+ * Grava a semana que começa em `inicio` como o PCP montou: `dias` = { "AAAA-MM-DD": [numero, ...] } (segunda a sábado
+ * dessa semana, na ordem de produção).
+ */
+export function salvarSemana(db, escrita, { inicio, dias, por = "", hoje = hojeEmSaoPaulo() }) {
+  const carteira = new Map(lerCarteira(db).map((p) => [p.numero, p]));
+  inserirPlano(escrita, inicio, montarPlano(lerPlanos(db), carteira, inicio, dias, hoje), por);
+}
+
+/**
+ * Transfere um pedido para outro dia, na mesma semana ou em outra (inclusive de outro mês). `de` = { inicio, dia? },
+ * `para` = { inicio, dia }. As semanas envolvidas partem do que aparece na tela (gravada ou calculada) e ficam
+ * gravadas, as duas juntas. Entre semanas o pedido vai inteiro; semana de origem já encerrada não é alterada.
+ */
+export function transferirPedido(db, escrita, { numero, de, para, por = "", hoje = hojeEmSaoPaulo() }) {
+  if (!Number.isInteger(numero) || !semanaValida(de?.inicio) || !semanaValida(para?.inicio)) throw erroDeEntrada("Transferência inválida.");
+  const comoEstaNaTela = (inicio) => {
+    const semana = gerarProgramacao(db, { mes: inicio.slice(0, 7), hoje }).semanas.find((s) => s.inicio === inicio);
+    if (!semana) throw erroDeEntrada("Essa semana não está mais na programação: atualize a tela.");
+    return Object.fromEntries(semana.dias.map((d) => [d.dia, d.pedidos.map((p) => p.numero)]));
+  };
+  const mesmaSemana = de.inicio === para.inicio;
+  const destino = comoEstaNaTela(para.inicio);
+  const origem = mesmaSemana ? destino : comoEstaNaTela(de.inicio);
+  const encerrou = (dias) => (Object.keys(dias).sort().at(-1) ?? "") < hoje;
+  if (encerrou(destino)) throw erroDeEntrada("Essa semana já encerrou: escolha uma que ainda vai acontecer.");
+  if (!Object.values(origem).some((lista) => lista.includes(numero))) throw erroDeEntrada("O pedido não está mais nessa semana: atualize a tela.");
+
+  const tirarDe = mesmaSemana && de.dia ? [de.dia] : Object.keys(origem);
+  for (const d of tirarDe) if (origem[d]) origem[d] = origem[d].filter((n) => n !== numero);
+  destino[para.dia] = [...(destino[para.dia] ?? []).filter((n) => n !== numero), numero];
+
+  const planos = lerPlanos(db);
+  const carteira = new Map(lerCarteira(db).map((p) => [p.numero, p]));
+  const gravacoes = [];
+  const preparar = (inicio, dias) => {
+    const plano = montarPlano(planos, carteira, inicio, dias, hoje);
+    planos.set(inicio, plano);
+    gravacoes.push([inicio, plano]);
+  };
+  if (!mesmaSemana && !encerrou(origem)) preparar(de.inicio, origem);
+  preparar(para.inicio, destino);
+
+  escrita.exec("BEGIN");
+  try {
+    for (const [inicio, plano] of gravacoes) inserirPlano(escrita, inicio, plano, por);
+    escrita.exec("COMMIT");
+  } catch (e) {
+    escrita.exec("ROLLBACK");
+    throw e;
+  }
 }
 
 /** Descarta o plano gravado: a semana volta a ser calculada pelo agente. */
@@ -425,6 +482,14 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo() }) {
       sobraPedidos: comBobina(sobra).length,
       sobraBobinaKg: Math.round(comBobina(sobra).reduce((t, p) => t + p.bobinaKg, 0)),
     },
+    // Para onde dá para transferir um pedido: todas as semanas que ainda não encerraram, até 2 meses à frente.
+    destinos: [mesAtual, proximoMes(mesAtual), proximoMes(proximoMes(mesAtual))]
+      .flatMap((m) => semanasDoMes(m, ctx.feriados))
+      .map((s) => {
+        const plano = planos.get(s.inicio);
+        return { inicio: s.inicio, nome: s.nome, periodo: s.periodo, gravada: Boolean(plano), dias: plano ? [...new Set([...s.dias, ...Object.keys(plano.dias)])].sort() : s.dias };
+      })
+      .filter((s) => s.dias.at(-1) >= hoje),
     semanasOcultas: semanasDoMes(mes, ctx.feriados).filter((s) => !planos.has(s.inicio) && !naoEncerrou(s)).map((s) => `${s.nome} (${s.periodo})`),
     // Carteira para incluir à mão: o que consome bobina ou tem serviço, com a semana em que está (se estiver).
     disponiveis: carteira
