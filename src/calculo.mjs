@@ -8,6 +8,7 @@
 //   EPS       = metros (simples = 0)          (arredonda p/ cima no total do pedido)
 //   Cola      = tubos: sanduíche/forro metros × 2 ÷ 50; semi metros ÷ 50; simples 0   (arredonda p/ cima no pedido)
 //   Tinta     = metros × faces pintadas ÷ 5 kg (vale para simples, sanduíche, semi e forro)
+//               Amadeirado (claro, escuro ou só "amadeirado") NÃO é pintura: é o acabamento da chapa (07/12/2026).
 
 export const PARAMETROS_PADRAO = {
   bobina_kg_por_metro: 3.2,
@@ -54,10 +55,10 @@ export function facesDoProduto(descricao) {
 
 // Cores (nome canônico), da mais específica para a mais genérica. Casa por palavra ou código RAL/PCS do fabricante da tinta.
 const CORES = [
-  [/PRETO\s+FOSCO/, "PRETO FOSCO"],
-  [/PRETO\s+SEMI|PSN\s*001/, "PRETO SEMI-BRILHO"],
-  [/PRETO\s+BRILH|RAL\s*9005/, "PRETO BRILHANTE"],
-  [/PRETO/, "PRETO"],
+  [/PRET[OA]\s+FOSC[OA]/, "PRETO FOSCO"],
+  [/PRET[OA]\s+SEMI|PSN\s*001/, "PRETO SEMI-BRILHO"],
+  [/PRET[OA]\s+BRILH|RAL\s*9005/, "PRETO BRILHANTE"],
+  [/PRETO|PRETA\b/, "PRETO"],
   [/BRANC|BRNCO|RAL\s*9003/, "BRANCO"],
   [/CERAMIC|RAL\s*8023/, "CERAMICA"],
   [/GRAFITE|RAL\s*7024|10040/, "CINZA GRAFITE"],
@@ -70,7 +71,7 @@ const CORES = [
   [/SEPIA.*BRILH|10438/, "MARROM SEPIA BRILHO"],
   [/SEPIA|RAL\s*8014/, "MARROM SEPIA FOSCO"],
   [/MARROM|MARRON/, "MARROM"],
-  [/CORTEN/, "ACO CORTEN"],
+  [/CORTEN|CORTEM\b/, "ACO CORTEN"],
   [/BEGE|BEJE|RAL\s*1015/, "BEGE"],
   [/DEL\s*REY|AZUL.*10015/, "AZUL DEL REY"],
   [/AZUL.*CLARO|20529|PBJ\s*035/, "AZUL CLARO"],
@@ -113,6 +114,9 @@ export function coresDoTexto(texto) {
   return nomes.filter((n) => !nomes.some((outro) => outro.startsWith(`${n} `)));
 }
 
+/** Cores de tinta citadas no texto: amadeirado é acabamento da chapa (já vem pronto), não é pintura. */
+export const coresDaTinta = (texto) => coresDoTexto(texto).filter((c) => !c.startsWith("AMADEIRADO"));
+
 const arred = (n, casas = 6) => Number(n.toFixed(casas));
 
 /**
@@ -130,7 +134,7 @@ export function calcularItem(item, params = PARAMETROS_PADRAO) {
     // Regra de tinta assumida igual à da telha (m² ÷ 5 por face); o PCP não confirmou para o serviço de pintura.
     const metros = Number(item.quantidade) || 0;
     const tinta = arred((metros * 1) / params.tinta_m2_por_kg);
-    const cores = coresDoTexto(item.textos);
+    const cores = coresDaTinta(item.textos);
     return { ...base, situacao: "revisar", metros, faces: 1, tinta_kg: tinta, cores, aviso: "Serviço de pintura: tinta calculada como 1 face (regra da telha), não confirmada pelo PCP." };
   }
   if (!CATEGORIAS_TELHA.includes(categoria)) {
@@ -155,11 +159,13 @@ export function calcularItem(item, params = PARAMETROS_PADRAO) {
   const cola = (metros * fatorCola) / params.cola_m2_por_tubo;
   const tinta = (metros * faces) / params.tinta_m2_por_kg;
 
-  // Cor: do texto do item; no forro, a cor do próprio produto ("(AMADEIRADO ESCURO)") vem primeiro.
-  let cores = [];
-  if (faces > 0) {
-    const doProduto = categoria === "FORRO" ? coresDoTexto((String(item.descricao).match(/\(([^)]*)\)/) ?? [])[1] ?? "") : [];
-    cores = doProduto.length ? doProduto : coresDoTexto(item.textos);
+  // Cor da tinta: a do texto do item. No forro, o que vem entre parênteses no produto ("(AMADEIRADO ESCURO)", "(BRANCO)")
+  // é o acabamento da chapa forro, não a tinta; se o texto citar essa cor e mais outra, vale a outra (a externa).
+  let cores = faces > 0 ? coresDaTinta(item.textos) : [];
+  if (categoria === "FORRO" && faces === 1) {
+    const daChapa = coresDoTexto((String(item.descricao).match(/\(([^)]*)\)/) ?? [])[1] ?? "");
+    const outras = cores.filter((c) => !daChapa.includes(c));
+    if (outras.length) cores = outras;
   }
   if (/PIR/.test(semAcento(item.descricao))) avisos.push("Produto com PIR: EPS calculado como nas demais, confirmar com o PCP.");
   if (faces === 0 && /PINTURA\s+(EXTERNA|INTERNA)|COR\s*:/.test(semAcento(item.textos))) avisos.push("Texto do item cita pintura/cor, mas o produto é sem pintura.");

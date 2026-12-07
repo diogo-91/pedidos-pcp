@@ -58,7 +58,7 @@ Para cada item de telha, com `m` = metros (m²) de telha do item:
 | **Chapa forro (m)** | m (só forro) | 1 m de chapa forro por m² de telha forro |
 | **EPS (m)** | m (semi, sanduíche e forro; simples = 0) | total do pedido arredondado para cima |
 | **Cola (tubos)** | m × fator ÷ **50 m² por tubo**; fator 2 (sanduíche e forro), 1 (semi) | contar em **tubos**; total arredondado para cima |
-| **Tinta (kg)** | m × faces ÷ **5 m² por kg** | por cor; duas faces com duas cores = metade para cada |
+| **Tinta (kg)** | m × faces ÷ **5 m² por kg** | por cor; duas faces com duas cores = metade para cada; **amadeirado não é tinta** (é o acabamento da chapa): no forro a cor da pintura é a do texto do item |
 
 Itens que não são telha (acessório, painel sem regra, forro PVC, serviço de pintura) não entram no cálculo
 automático ou entram marcados como "revisar". Revenda não consome material de produção.

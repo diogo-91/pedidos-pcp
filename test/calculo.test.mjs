@@ -91,3 +91,17 @@ test("produto sem informação de pintura é calculado sem tinta e marcado para 
   assert.equal(r.tinta_kg, 0);
   assert.equal(r.situacao, "revisar");
 });
+
+test("amadeirado não é tinta: no forro a cor da pintura vem do texto, não da chapa entre parênteses", () => {
+  const cores = (descricao, textos) => calcularItem({ descricao, quantidade: 10, unidade: "M2", textos }).cores;
+  const forro = (chapa) => `TELHA FORRO METÁLICO (${chapa}) TR40 - 980mm - COM PINTURA EXTERNA`;
+  assert.deepEqual(cores(forro("AMADEIRADO ESCURO"), "10 TELHAS COM PINTURA SUPERIOR BRANCO"), ["BRANCO"]);
+  assert.deepEqual(cores(forro("AMADEIRADO CLARO"), "PINTURA EXTERNA COR CERAMICA AMADEIRADO CLARO"), ["CERAMICA"]);
+  assert.deepEqual(cores(forro("AMADEIRADO CLARO"), "7 X 7.400 AMADEIRADO CLARO"), []); // sem cor de tinta: "a definir"
+  assert.deepEqual(cores(forro("AMADEIRADO"), "AMADEIRADO ESCURO COR EXTERNA AÇO CORTEM"), ["ACO CORTEN"]);
+  assert.deepEqual(cores(forro("BRANCO"), "FORRO INTERNO BRANCO E PINTURA EXTERNA CERAMICA"), ["CERAMICA"]);
+  assert.deepEqual(cores(forro("BRANCO"), "BRANCO EXTERNO"), ["BRANCO"]);
+  assert.deepEqual(cores(forro("NATURAL"), "28 X 3,50 COR PRETA"), ["PRETO"]);
+  // a tinta da face externa continua sendo calculada
+  assert.equal(calcularItem({ descricao: forro("AMADEIRADO CLARO"), quantidade: 10, unidade: "M2", textos: "" }).tinta_kg, 2);
+});
