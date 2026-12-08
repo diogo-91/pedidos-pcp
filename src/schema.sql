@@ -256,6 +256,13 @@ CREATE TABLE IF NOT EXISTS programacao_adiantado (
   PRIMARY KEY (dia, etapa)
 );
 
+-- Fila fixa das semanas calculadas: em que dia o agente já colocou cada pedido, para pedido novo não embaralhar os outros.
+-- `dados` = JSON { assinatura (das regras), itens: { numero: { posicao, dias: ["AAAA-MM-DD"] } } }.
+CREATE TABLE IF NOT EXISTS programacao_fila (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  dados TEXT NOT NULL
+);
+
 -- Regras da programação alteradas na tela (capacidades, 30 t, percentuais, diesel...). Sem linha = padrões do código.
 CREATE TABLE IF NOT EXISTS programacao_config (
   id         INTEGER PRIMARY KEY CHECK (id = 1),

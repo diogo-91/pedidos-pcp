@@ -15,8 +15,17 @@
   último com corte** (decisão de 08/12/2026). Ex.: produção de segunda 21/12 → corte sexta 18/12; produção de segunda
   28/12 → corte quinta 24/12 (25/12 é feriado). A bobina do dia precisa estar
   disponível no dia do corte. As capacidades de corte (1.500 m) e de corte/forro (300 m) valem para cada dia de corte.
-- A semana em andamento (corte já começado) e **não gravada** é recalculada com a carteira de agora e aparece
-  marcada; semana encerrada e não gravada não aparece.
+- A semana em andamento (corte já começado) e **não gravada** aparece marcada; semana encerrada e não gravada não
+  aparece.
+
+## Pedido novo: fila fixa (definida pela GFERRO em 08/12/2026)
+
+- O pedido entra na programação sozinho quando fica **liberado** no Nomus (a atualização roda de hora em hora).
+- Ele vai para o **primeiro dia com espaço em todos os setores que usa**, e que ainda não foi para o corte.
+  **Ninguém que já está programado muda de dia** por causa dele.
+- O espaço de um pedido que sai da carteira (cancelado, entregue, baixado) é ocupado pelo próximo que couber.
+- Pedido de semana gravada que encerrou e continua aberto volta para a fila (com aviso); o PCP pode adiantá-lo à mão.
+- A fila é montada de novo quando mudam as regras (capacidades, dias sem produção ou proporções da semana).
 
 ## Edição manual e semana gravada (07/12/2026)
 

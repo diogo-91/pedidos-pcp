@@ -189,6 +189,35 @@ export function encherDias(fila, dias, capacidade = CAPACIDADE_DIARIA) {
   return { capacidade, dias: resultado, avisos };
 }
 
+/**
+ * Encaixa pedidos em dias que já têm os seus, sem tirar nem mudar ninguém: cada um, na ordem da `fila`, vai para o
+ * primeiro dia `aberto` em que todos os setores que ele usa comportam; maior que um dia, em partes iguais em dias
+ * seguidos. `dias` = [{ dia, pedidos, aberto }] (é alterado). Devolve Map(pedido → datas em que entrou).
+ */
+export function encaixar(fila, dias, capacidade = CAPACIDADE_DIARIA) {
+  const setores = Object.keys(capacidade);
+  const uso = dias.map((x) => Object.fromEntries(setores.map((s) => [s, x.pedidos.reduce((t, p) => t + cargaDosSetores(p)[s], 0)])));
+  const cabe = (k, p) => {
+    const c = cargaDosSetores(p);
+    return dias[k].aberto && setores.every((s) => !c[s] || uso[k][s] + c[s] <= capacidade[s] + 1e-9);
+  };
+  const entrou = new Map();
+  for (const p of fila) {
+    const c = cargaDosSetores(p);
+    const partes = Math.max(1, Math.ceil(Math.max(...setores.map((s) => (capacidade[s] ? c[s] / capacidade[s] : 0))) - 1e-9));
+    const pedacos = partes === 1 ? [p] : Array.from({ length: partes }, (_, k) => dividirPedido(p, k + 1, partes));
+    const inicio = dias.findIndex((_, i) => i + partes <= dias.length && pedacos.every((x, k) => cabe(i + k, x)));
+    if (inicio < 0) continue;
+    pedacos.forEach((x, k) => {
+      dias[inicio + k].pedidos.push(x);
+      const carga = cargaDosSetores(x);
+      for (const s of setores) uso[inicio + k][s] += carga[s];
+    });
+    entrou.set(p, pedacos.map((_, k) => dias[inicio + k].dia));
+  }
+  return entrou;
+}
+
 /** Uma parte (k de n) de um pedido: bobina, metros, EPS, cola e tinta divididos por n. */
 export function dividirPedido(p, k, n) {
   return {
@@ -212,7 +241,12 @@ function fecharDia(r, capacidade) {
   r.bobinaKg = Math.round(r.pedidos.reduce((t, p) => t + p.bobinaKg, 0) * 10) / 10;
   r.setores = usoDosSetores(r.pedidos, capacidade);
   r.regioes = [...new Set(r.pedidos.map((p) => regiaoDaRota(p.rotaNumero)))];
-  r.pedidos.sort((a, b) => perfilPrincipal(a).localeCompare(perfilPrincipal(b)) || ordemDaCor(corPrincipal(a)) - ordemDaCor(corPrincipal(b)) || a.numero - b.numero);
+  ordenarSequencia(r.pedidos);
+}
+
+/** Sequência de produção do dia: por perfil, depois cor do claro ao escuro. */
+export function ordenarSequencia(pedidos) {
+  return pedidos.sort((a, b) => perfilPrincipal(a).localeCompare(perfilPrincipal(b)) || ordemDaCor(corPrincipal(a)) - ordemDaCor(corPrincipal(b)) || a.numero - b.numero);
 }
 
 /**

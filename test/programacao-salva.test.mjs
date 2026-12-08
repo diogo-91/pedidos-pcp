@@ -186,3 +186,61 @@ test("a sexta leva a lista de corte da segunda seguinte, mesmo de outro mês", (
   assert.deepEqual(quinta.corteNesteDia.linhas.corte.map((l) => [l.numero, l.m, l.producao]), [[1500, 100, "2027-01-04"]]);
   assert.equal(quinta.corteNesteDia.setores.corte.m2, 100);
 });
+
+/** Põe mais um pedido liberado no banco do teste (como se tivesse chegado do Nomus). */
+function chegou(db, numero, metros) {
+  const rodar = (sql, ...v) => db.prepare(sql).run(...v);
+  rodar("INSERT INTO pedido (id, numero, codigo, id_cliente, data_emissao, valor_total, raw_json, atualizado_em) VALUES (?, ?, ?, 1, '2026-12-04', 100, '{}', ?)", numero, numero, `PD 0${numero}`, AGORA);
+  rodar("INSERT INTO pedido_material (pedido_id, bobina_kg, calculado_em) VALUES (?, ?, ?)", numero, metros * 3.2, AGORA);
+  rodar("INSERT INTO pedido_item (id, pedido_id, id_produto, status, raw_json) VALUES (?, ?, 1, 2, '{}')", numero, numero);
+  rodar("INSERT INTO item_calculo (item_id, pedido_id, categoria, situacao, metros, bobina_kg, calculado_em) VALUES (?, ?, 'SIMPLES', 'calculado', ?, ?, ?)", numero, numero, metros, metros * 3.2, AGORA);
+}
+/** Abre a tela como o servidor faz (guarda a fila) e devolve { numero: [dias] } de dezembro. */
+function lugares(db, hoje = HOJE) {
+  const r = mes(db, hoje);
+  registrarAdiantados(db, r.registro);
+  const onde = {};
+  for (const s of r.semanas) for (const d of s.dias) for (const p of d.pedidos) (onde[p.numero] ??= []).push(d.dia);
+  return onde;
+}
+/** 12 pedidos de 700 m: dois por dia, então enchem seis dias e sobram 100 m em cada um. */
+const cheia = () => banco(Array.from({ length: 12 }, (_, k) => [1500 + k, 700, 100, 0]));
+
+test("pedido novo entra no primeiro dia com espaço, sem mudar ninguém de lugar", () => {
+  const db = cheia();
+  const antes = lugares(db);
+  chegou(db, 1600, 700); // não cabe nas sobras de 100 m
+  chegou(db, 1601, 100); // cabe na primeira sobra
+  const depois = lugares(db);
+  for (const n of Object.keys(antes)) assert.deepEqual(depois[n], antes[n], `PD ${n} mudou de dia`);
+  assert.deepEqual(depois[1601], ["2026-12-07"]);
+  assert.ok(depois[1600][0] > "2026-12-07");
+  assert.deepEqual(lugares(db), depois); // abrir de novo não muda nada
+});
+
+test("pedido novo não entra em dia que já foi para o corte", () => {
+  const db = cheia();
+  lugares(db, "2026-12-04");
+  chegou(db, 1600, 100);
+  assert.deepEqual(lugares(db, "2026-12-08")[1600], ["2026-12-10"]); // 08 e 09 já foram cortados (07 e 08)
+});
+
+test("pedido que sai da carteira deixa o espaço para o próximo que chegar; os outros ficam", () => {
+  const db = cheia();
+  const antes = lugares(db);
+  const saiu = Number(Object.keys(antes).find((n) => antes[n][0] === "2026-12-08"));
+  db.prepare("UPDATE pedido SET liberado = 0 WHERE numero = ?").run(saiu);
+  const sem = lugares(db);
+  for (const n of Object.keys(sem)) assert.deepEqual(sem[n], antes[n]);
+  chegou(db, 1600, 700);
+  assert.deepEqual(lugares(db)[1600], ["2026-12-08"]);
+});
+
+test("mudar a capacidade monta a fila de novo", () => {
+  const db = cheia();
+  lugares(db);
+  salvarConfig(db, { capacidade: { corte: 700, corteForro: 300, pintura: 1000, colagem: 1000, expedicao: 700, logistica: 1750 } });
+  const onde = lugares(db);
+  const porDia = Object.values(onde).reduce((t, [d]) => ({ ...t, [d]: (t[d] ?? 0) + 1 }), {});
+  assert.ok(Object.values(porDia).every((n) => n === 1));
+});
