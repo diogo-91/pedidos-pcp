@@ -74,8 +74,8 @@ const feriadosPerto = (dataIso, extras) => {
   return new Set([...feriadosDoAno(ano - 1, extras), ...feriadosDoAno(ano, extras), ...feriadosDoAno(ano + 1, extras)]);
 };
 
-/** Decisão da GFERRO em 08/12/2026: o sábado 12/12 é o último com corte; depois, a sexta corta o que é de segunda. */
-export const ULTIMO_SABADO_COM_CORTE = "2026-12-12";
+/** Decisão da GFERRO em 08/12/2026: não há mais corte no sábado (o de 05/12 foi o último); a sexta corta o que é de segunda. */
+export const ULTIMO_SABADO_COM_CORTE = "2026-12-05";
 
 /**
  * Dia do corte da produção de `dataIso`: o corte é adiantado em 1 dia útil (segunda a sexta, sem feriado). Produção de

@@ -11,8 +11,8 @@
   (25/12 fora); Semana 4 = 28 a 31/12 (01/01 fora).
 - **Corte adiantado em 1 dia** (definido pela GFERRO em 04/12/2026): o que é produzido (pintura, colagem, expedição)
   num dia é **cortado no dia útil de corte anterior**. O corte trabalha de **segunda a sexta** (sem feriado):
-  a produção de **segunda é cortada na sexta**; a de terça, na segunda; e assim por diante. O **sábado 12/12/2026 foi o
-  último com corte** (decisão de 08/12/2026). Ex.: produção de segunda 21/12 → corte sexta 18/12; produção de segunda
+  a produção de **segunda é cortada na sexta**; a de terça, na segunda; e assim por diante. **Não há mais corte no sábado**
+  (decisão de 08/12/2026; o de 05/12 foi o último). Ex.: produção de segunda 21/12 → corte sexta 18/12; produção de segunda
   28/12 → corte quinta 24/12 (25/12 é feriado). A bobina do dia precisa estar
   disponível no dia do corte. As capacidades de corte (1.500 m) e de corte/forro (300 m) valem para cada dia de corte.
 - A semana em andamento (corte já começado) e **não gravada** aparece marcada; semana encerrada e não gravada não
@@ -84,7 +84,7 @@
 - Em cada dia, primeiro se faz o que é da produção do dia e ainda não foi feito; a folga recebe o serviço dos dias
   seguintes: **corte da telha**, **corte da chapa forro** (separado) e **pintura**.
 - **Só se adianta dentro da mesma semana.** O que é cortado ou pintado numa semana é colado e expedido nela: não fica
-  produto no chão esperando a outra. A única passagem é o corte de sexta (ou do sábado 12/12) para a segunda, que leva
+  produto no chão esperando a outra. A única passagem é o corte de sexta para a segunda, que leva
   só o que é da segunda. Quando a semana não tem serviço para encher o setor, ele fica com folga.
 - Só se pinta telha cortada em dia anterior. No corte adiantado, o que ainda vai ser pintado vem primeiro.
 - A lista de produção de cada dia (colagem e expedição) não muda; o pedido aparece marcado com o dia em que foi cortado

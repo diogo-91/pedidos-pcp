@@ -150,7 +150,7 @@ test("o corte adiantado de hoje é registrado e não volta para a lista no dia s
 const aCortar = (semana, data) => [...new Set(semana.dias.filter((d) => d.corte >= data).flatMap((d) => [
   ...d.pedidos.filter((p) => !p.cortadoEm).map((p) => p.numero), ...d.adiantados.corte.map((a) => a.numero),
 ]))];
-const comSabado = () => {
+const comSegunda = () => {
   const db = banco([[1500, 100, 10, 0], [1501, 100, 10, 0]]);
   salvarSemana(db, db, { inicio: "2026-12-14", dias: { "2026-12-14": [1500], "2026-12-16": [1501] }, hoje: "2026-12-08" });
   const ver = (hoje) => {
@@ -161,20 +161,20 @@ const comSabado = () => {
   return { db, ver };
 };
 
-test("o que foi para o corte de sábado não volta, mesmo que ninguém abra a tela no sábado", () => {
-  const { ver } = comSabado();
-  ver("2026-12-11"); // sexta: a lista do sábado (só o 1500, de segunda) já fica guardada
+test("o que foi para o corte de sexta não volta, mesmo que ninguém abra a tela na sexta", () => {
+  const { ver } = comSegunda();
+  ver("2026-12-10"); // quinta: a lista da sexta (só o 1500, de segunda) já fica guardada
   assert.deepEqual(aCortar(ver("2026-12-14"), "2026-12-14"), [1501]);
 });
 
 test("pedido já cortado e depois movido de dia não é cortado de novo", () => {
-  const { db, ver } = comSabado();
+  const { db, ver } = comSegunda();
+  ver("2026-12-10");
   ver("2026-12-11");
-  ver("2026-12-12");
   salvarSemana(db, db, { inicio: "2026-12-14", dias: { "2026-12-16": [1501], "2026-12-17": [1500] }, hoje: "2026-12-14" });
   const s = ver("2026-12-14");
   assert.deepEqual(aCortar(s, "2026-12-14"), [1501]);
-  assert.equal(s.dias.find((d) => d.dia === "2026-12-17").pedidos[0].cortadoEm, "2026-12-12");
+  assert.equal(s.dias.find((d) => d.dia === "2026-12-17").pedidos[0].cortadoEm, "2026-12-11");
 });
 
 test("a sexta leva a lista de corte da segunda seguinte, mesmo de outro mês", () => {
