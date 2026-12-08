@@ -6,11 +6,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "./config.mjs";
+import { PARAMETROS_PADRAO } from "./calculo.mjs";
 import { rotaDaCidade } from "./rotas.mjs";
 import { CONFIG_PADRAO, lerConfig } from "./programacao-config.mjs";
 import { adiantarEtapas, dividirPedido, encherDias, estimarRota, PARAMETROS_LOGISTICA } from "./programacao-diaria.mjs";
 import {
-  agruparSemana, capacidadeDaSemana, cargaDosSetores, materiaisComMargem, materiaisDaSemana, nomeDaCor, NOMES_DOS_SETORES, ordemDePrioridade,
+  agruparSemana, capacidadeDaSemana, cargaDosSetores, corDoForro, materiaisComMargem, materiaisDaSemana, nomeDaCor, NOMES_DOS_SETORES, ordemDePrioridade,
   perfilDoProduto, regiaoDaRota, resumirSemana, usoDosSetores, PARAMETROS_SEMANA,
 } from "./programacao-semanal.mjs";
 
@@ -121,6 +122,7 @@ export function lerCarteira(db) {
     if (!tintas.has(t.item_id)) tintas.set(t.item_id, []);
     tintas.get(t.item_id).push({ cor: t.cor, kg: t.kg });
   }
+  const calculo = { ...PARAMETROS_PADRAO, ...Object.fromEntries(todos("SELECT chave, valor FROM parametro_calculo").map((r) => [r.chave, r.valor])) };
   const itensPorPedido = new Map();
   for (const i of itens) {
     if (!itensPorPedido.has(i.pedido_id)) itensPorPedido.set(i.pedido_id, []);
@@ -128,6 +130,8 @@ export function lerCarteira(db) {
       perfil: perfilDoProduto(i.descricao),
       cor: i.cores ? i.cores.split(" + ").map(nomeDaCor).join(" + ") : "Sem pintura",
       bobinaKg: i.bobina_kg ?? 0,
+      // bobina da chapa forro (uma por cor): é outra bobina, fora de bobinaKg
+      bobinaForroKg: i.categoria === "FORRO" ? (i.metros ?? 0) * calculo.chapas_forro * calculo.bobina_kg_por_metro : 0,
       metros: i.metros ?? 0,
       produto: i.descricao,
       categoria: i.categoria,
@@ -219,6 +223,8 @@ function montarDia(dia, pedidosDoDia, ctx) {
     entradas: pedidosDoDia.map((p) => ({
       chave: p.parte ? `${p.numero}/${p.parte.numero}` : String(p.numero), numero: p.numero, codigo: p.codigo, cliente: p.cliente, perfil: unicos(p, "perfil"), cor: unicos(p, "cor"),
       bobinaKg: Math.round(p.bobinaKg * 10) / 10, parte: p.parte ? { numero: p.parte.numero, de: p.parte.de } : null, carga: cargaDosSetores(p),
+      bobinaForroKg: Math.round(p.itens.reduce((t, i) => t + (i.bobinaForroKg ?? 0), 0) * 10) / 10,
+      corForro: [...new Set(p.itens.filter((i) => i.categoria === "FORRO").map((i) => corDoForro(i.produto)))].join(" / "),
     })),
     // Pedido dividido em dias carrega parte a parte (o inteiro não caberia na logística de um dia).
     cargas: cargas(pedidosDoDia, ctx.logistica),
@@ -436,6 +442,10 @@ function registroDoPlano(planejado, hoje) {
 
 /** Aplica o corte e a pintura adiantados nas semanas (em ordem de data) e devolve o que registrar. */
 function adiantarNasSemanas(semanas, ctx, hoje, registrado) {
+  // Bobina de cada corte: a telha usa a das telhas; a chapa forro usa a bobina própria da cor dela.
+  const bobinaDoCorte = (e, etapa) => (etapa === "corte" ? e.bobinaKg : etapa === "corteForro" ? e.bobinaForroKg : 0);
+  // Na lista da chapa forro, a cor é a da chapa (a bobina a separar), não a pintura da telha.
+  const corDoCorte = (e, etapa) => (etapa === "corteForro" ? e.corForro || e.cor : e.cor);
   const dias = semanas.flatMap((s) => s.dias).sort((a, b) => a.dia.localeCompare(b.dia));
   const plano = adiantarEtapas(dias, ctx.capacidade, { hoje, registrado });
   const metros = (v) => Math.round(v * 10) / 10;
@@ -446,14 +456,14 @@ function adiantarNasSemanas(semanas, ctx, hoje, registrado) {
       const { uso, adiantados } = plano.dias[i][etapa];
       d.setores[etapa] = usar(d.setores[etapa], uso, ctx.capacidade[etapa]);
       d.adiantados[etapa] = adiantados.map((e) => ({
-        numero: e.numero, codigo: e.codigo, cliente: e.cliente, perfil: e.perfil, cor: e.cor, parte: e.parte, producao: e.producao, m: metros(e.carga[etapa]),
-        // a bobina é da telha: precisa estar disponível no dia deste corte
-        bobinaKg: etapa === "corte" ? e.bobinaKg : 0,
+        numero: e.numero, codigo: e.codigo, cliente: e.cliente, perfil: e.perfil, cor: corDoCorte(e, etapa), parte: e.parte, producao: e.producao, m: metros(e.carga[etapa]),
+        // a bobina precisa estar disponível no dia deste corte
+        bobinaKg: bobinaDoCorte(e, etapa),
       }));
     }
     const linha = (e, setor, producao, adiantado) => ({
-      numero: e.numero, codigo: e.codigo, cliente: e.cliente, perfil: e.perfil, cor: e.cor, parte: e.parte, producao,
-      m: metros(e.carga[setor]), bobinaKg: setor === "corte" ? e.bobinaKg : 0, adiantado,
+      numero: e.numero, codigo: e.codigo, cliente: e.cliente, perfil: e.perfil, cor: corDoCorte(e, setor), parte: e.parte, producao,
+      m: metros(e.carga[setor]), bobinaKg: bobinaDoCorte(e, setor), adiantado,
     });
     d.listaDeCorte = Object.fromEntries(["corte", "corteForro"].map((setor) => {
       const { feitosAntes, adiantados } = plano.dias[i][setor];

@@ -117,7 +117,7 @@ function parametrosDeCalculo() {
   return p;
 }
 /** Chapas trapézio (da bobina) por metro de telha (sanduíche: 2; forro, simples e semi: 1). null para o que não é telha. */
-const chapasPorMetro = (categoria, p) => ({ SIMPLES: p.chapas_simples, SEMI: p.chapas_semi, SANDUICHE: p.chapas_sanduiche, FORRO: p.chapas_forro })[categoria] ?? null;
+const chapasPorMetro = (categoria, p) => ({ SIMPLES: p.chapas_simples, SEMI: p.chapas_semi, SANDUICHE: p.chapas_sanduiche, FORRO: p.chapas_forro, TELHA_PVC: p.chapas_forro })[categoria] ?? null;
 
 /** Acrescenta a rota de entrega (pela cidade do cliente) a uma linha que tenha municipio e uf. */
 function comRota(r) {
@@ -311,11 +311,11 @@ function materiaisPorPedido() {
   return todos(
     `SELECT p.id, p.codigo, p.numero, c.nome AS cliente, c.municipio, c.uf, p.valor_total,
             (SELECT MIN(i.data_entrega) FROM pedido_item i WHERE i.pedido_id = p.id AND i.status = :liberado) AS primeira_entrega,
-            -- metros = metragem de chapa trapézio (sanduíche conta 2; forro, simples e semi 1); a bobina é essa metragem × kg por metro
+            -- metros = metragem de chapa trapézio (sanduíche conta 2; forro, forro PVC, simples e semi 1); a bobina é essa metragem × kg por metro
             (SELECT ROUND(SUM(k.metros), 2) FROM item_calculo k WHERE k.pedido_id = p.id AND k.categoria = 'FORRO') AS chapa_forro_m,
-            (SELECT ROUND(SUM(k.metros * CASE k.categoria WHEN 'SANDUICHE' THEN :ch_sand WHEN 'FORRO' THEN :ch_forro WHEN 'SEMI' THEN :ch_semi ELSE :ch_simples END), 2)
-               FROM item_calculo k WHERE k.pedido_id = p.id AND k.categoria IN ('SIMPLES', 'SEMI', 'SANDUICHE', 'FORRO')) AS metros,
-            (SELECT ROUND(SUM(k.metros), 2) FROM item_calculo k WHERE k.pedido_id = p.id AND k.categoria IN ('SIMPLES', 'SEMI', 'SANDUICHE', 'FORRO')) AS metros_telha,
+            (SELECT ROUND(SUM(k.metros * CASE k.categoria WHEN 'SANDUICHE' THEN :ch_sand WHEN 'FORRO' THEN :ch_forro WHEN 'TELHA_PVC' THEN :ch_forro WHEN 'SEMI' THEN :ch_semi ELSE :ch_simples END), 2)
+               FROM item_calculo k WHERE k.pedido_id = p.id AND k.categoria IN ('SIMPLES', 'SEMI', 'SANDUICHE', 'FORRO', 'TELHA_PVC')) AS metros,
+            (SELECT ROUND(SUM(k.metros), 2) FROM item_calculo k WHERE k.pedido_id = p.id AND k.categoria IN ('SIMPLES', 'SEMI', 'SANDUICHE', 'FORRO', 'TELHA_PVC')) AS metros_telha,
             m.bobina_kg, m.eps_m_exato, m.eps_m, m.cola_tubos_exato, m.cola_tubos, m.tinta_kg, m.itens_calculados, m.itens_a_revisar, m.itens_sem_regra,
             (SELECT group_concat(x.cor || ' ' || printf('%.1f', x.kg) || ' kg', ' · ')
                FROM (SELECT t.cor, SUM(t.kg) AS kg FROM item_tinta t JOIN pedido_item i ON i.id = t.item_id WHERE i.pedido_id = p.id GROUP BY t.cor ORDER BY SUM(t.kg) DESC) x) AS tinta_cores

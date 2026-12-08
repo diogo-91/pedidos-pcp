@@ -2,12 +2,16 @@
 //
 // Fonte das regras: áudios e texto do PCP (08/11/2026), bobina = 3,2 confirmada em 24/11/2026.
 //   "metros"  = quantidade do item em M2 (peças × comprimento, tratado como m²).
-//   Bobina    = metros × chapas × 3,2 kg      (simples 1 chapa, semi 1, sanduíche 2, forro 1)
+//   Bobina    = metros × chapas × 3,2 kg      (simples 1 chapa, semi 1, sanduíche 2, forro 1, forro PVC 1)
 //   Forro     = chapa trapézio em cima (a da bobina, 1 chapa) e chapa forro embaixo, contada à parte em metros
 //               (definido em 30/11/2026, como as colunas "BOBINA" e "Forro Chapa Metálica" da planilha de programação).
+//               A chapa forro (amadeirada, branca, natural, preta) é cortada na fábrica de uma bobina PRÓPRIA de cada cor,
+//               que já vem pronta (08/12/2026): não soma na bobina das telhas; o peso é mostrado à parte na programação.
+//   Forro PVC = telha forro PVC, fabricada aqui: chapa trapézio em cima (bobina das telhas) e forro de PVC embaixo, que é
+//               comprado pronto (08/12/2026). EPS e cola como no forro metálico. Painel/forro PVC avulso não tem regra.
 //   EPS       = metros (simples = 0)          (arredonda p/ cima no total do pedido)
-//   Cola      = tubos: sanduíche/forro metros × 2 ÷ 50; semi metros ÷ 50; simples 0   (arredonda p/ cima no pedido)
-//   Tinta     = metros × faces pintadas ÷ 5 kg (vale para simples, sanduíche, semi e forro)
+//   Cola      = tubos: sanduíche/forro/forro PVC metros × 2 ÷ 50; semi metros ÷ 50; simples 0   (arredonda p/ cima no pedido)
+//   Tinta     = metros × faces pintadas ÷ 5 kg (vale para todas as telhas)
 //               Amadeirado (claro, escuro ou só "amadeirado") NÃO é pintura: é o acabamento da chapa (07/12/2026).
 
 export const PARAMETROS_PADRAO = {
@@ -24,7 +28,7 @@ export const PARAMETROS_PADRAO = {
 
 const semAcento = (t) => String(t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
 
-const CATEGORIAS_TELHA = ["SIMPLES", "SEMI", "SANDUICHE", "FORRO"];
+const CATEGORIAS_TELHA = ["SIMPLES", "SEMI", "SANDUICHE", "FORRO", "TELHA_PVC"];
 
 /** Categoria de consumo pela descrição do produto no Nomus. */
 export function categoriaDoProduto(descricao) {
@@ -32,6 +36,7 @@ export function categoriaDoProduto(descricao) {
   if (!d) return "SEM_PRODUTO";
   if (/PARAFUSO|METALON|VIGA\s+U|TELA\s+SOLD|^EPS\b|^PU\s|^BOBINA|TRANSLUCID|LEITOSA/.test(d)) return "REVENDA";
   if (/PINTURA\s+ELETROSTATICA/.test(d)) return "SERVICO_PINTURA";
+  if (/TELHA\s+FORRO\s+PVC/.test(d)) return "TELHA_PVC"; // telha fabricada aqui, com forro de PVC embaixo
   if (/FORRO\s+PVC/.test(d)) return "FORRO_PVC";
   if (/^PAINEL/.test(d)) return "PAINEL";
   if (/TELHA\s+SANDUICHE/.test(d)) return "SANDUICHE";
@@ -152,17 +157,17 @@ export function calcularItem(item, params = PARAMETROS_PADRAO) {
     faces = 0;
     avisos.push("Produto não informa pintura: assumido sem pintura.");
   }
-  const chapas = { SIMPLES: params.chapas_simples, SEMI: params.chapas_semi, SANDUICHE: params.chapas_sanduiche, FORRO: params.chapas_forro }[categoria];
+  const chapas = { SIMPLES: params.chapas_simples, SEMI: params.chapas_semi, SANDUICHE: params.chapas_sanduiche, FORRO: params.chapas_forro, TELHA_PVC: params.chapas_forro }[categoria];
   const bobina = metros * chapas * params.bobina_kg_por_metro;
   const eps = categoria === "SIMPLES" ? 0 : metros;
   const fatorCola = categoria === "SIMPLES" ? 0 : categoria === "SEMI" ? params.cola_fator_semi : params.cola_fator_sanduiche_forro;
   const cola = (metros * fatorCola) / params.cola_m2_por_tubo;
   const tinta = (metros * faces) / params.tinta_m2_por_kg;
 
-  // Cor da tinta: a do texto do item. No forro, o que vem entre parênteses no produto ("(AMADEIRADO ESCURO)", "(BRANCO)")
-  // é o acabamento da chapa forro, não a tinta; se o texto citar essa cor e mais outra, vale a outra (a externa).
+  // Cor da tinta: a do texto do item. No forro, o que vem entre parênteses no produto ("(AMADEIRADO ESCURO)", "(CUMARU)")
+  // é o acabamento do forro de baixo, não a tinta; se o texto citar essa cor e mais outra, vale a outra (a externa).
   let cores = faces > 0 ? coresDaTinta(item.textos) : [];
-  if (categoria === "FORRO" && faces === 1) {
+  if ((categoria === "FORRO" || categoria === "TELHA_PVC") && faces === 1) {
     const daChapa = coresDoTexto((String(item.descricao).match(/\(([^)]*)\)/) ?? [])[1] ?? "");
     const outras = cores.filter((c) => !daChapa.includes(c));
     if (outras.length) cores = outras;

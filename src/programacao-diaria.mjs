@@ -198,6 +198,7 @@ export function dividirPedido(p, k, n) {
       ...i,
       metros: (i.metros ?? 0) / n,
       bobinaKg: (i.bobinaKg ?? 0) / n,
+      bobinaForroKg: (i.bobinaForroKg ?? 0) / n,
       epsM: (i.epsM ?? 0) / n,
       colaTubos: (i.colaTubos ?? 0) / n,
       ...(i.tintas ? { tintas: i.tintas.map((t) => ({ ...t, kg: t.kg / n })) } : {}),

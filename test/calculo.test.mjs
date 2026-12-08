@@ -65,7 +65,8 @@ test("total do pedido soma itens antes de arredondar (0,5 + 0,5 = 1 tubo, não 2
 test("categorias e faces pelo nome do produto", () => {
   assert.equal(categoriaDoProduto("PARAFUSO 12 X 4\" POLEGADAS AUTO BROCANTE"), "REVENDA");
   assert.equal(categoriaDoProduto("TELHA TRANSLÚCIDA TR25"), "REVENDA");
-  assert.equal(categoriaDoProduto("TELHA FORRO PVC (CUMARU) - TR25"), "FORRO_PVC");
+  assert.equal(categoriaDoProduto("TELHA FORRO PVC (CUMARU) - TR25"), "TELHA_PVC");
+  assert.equal(categoriaDoProduto("FORRO PVC (BRANCO) 200mm"), "FORRO_PVC");
   assert.equal(categoriaDoProduto("CORTE 40 (CALHA/RUFO/PINGADEIRA) SEM PINTURA"), "ACESSORIO");
   assert.equal(categoriaDoProduto("CUMIEIRA TR40 COM PINTURA"), "ACESSORIO");
   assert.equal(facesDoProduto("TELHA SANDUICHE TR25 - PRÉ PINTADA - BCO EXTERNO"), 0);
@@ -90,6 +91,25 @@ test("produto sem informação de pintura é calculado sem tinta e marcado para 
   const r = telha("TELHA SIMPLES AMADEIRADO TR25 - 1020mm", 10);
   assert.equal(r.tinta_kg, 0);
   assert.equal(r.situacao, "revisar");
+});
+
+test("forro amadeirado: a bobina das telhas conta só a chapa trapézio e não leva tinta", () => {
+  const r = telha("TELHA FORRO METÁLICO (AMADEIRADO ESCURO) TR40 - 980mm - SEM PINTURA EXTERNA", 100, "AMADEIRADO ESCURO");
+  assert.equal(r.bobina_kg, 320);
+  assert.equal(r.tinta_kg, 0);
+});
+
+test("telha forro PVC: chapa de cima da bobina das telhas, EPS e cola como o forro; o PVC não é tinta", () => {
+  const pvc = (pintura) => `TELHA FORRO PVC (BRANCO) - TR25 - 1020mm - ${pintura}`;
+  const r = telha(pvc("SEM PINTURA EXTERNA"), 100);
+  assert.equal(r.situacao, "calculado");
+  assert.equal(r.bobina_kg, 320);
+  assert.equal(r.eps_m, 100);
+  assert.equal(r.cola_tubos, 4);
+  assert.equal(r.tinta_kg, 0);
+  const pintada = telha(pvc("COM PINTURA EXTERNA"), 100, "FORRO BRANCO E PINTURA EXTERNA CERAMICA");
+  assert.equal(pintada.tinta_kg, 20);
+  assert.deepEqual(pintada.cores, ["CERAMICA"]);
 });
 
 test("amadeirado não é tinta: no forro a cor da pintura vem do texto, não da chapa entre parênteses", () => {

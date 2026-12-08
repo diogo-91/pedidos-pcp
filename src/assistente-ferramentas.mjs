@@ -356,7 +356,7 @@ export function criarFerramentas(dados) {
   // ------------------------------------------------------------------ material_da_carteira
   function materialDaCarteira(a = {}) {
     const m = dados.materiaisDaCarteira();
-    const nota = "Metragem = chapa trapézio: metros de telha × chapas por metro (sanduíche conta 2; forro, simples e semi 1), e bobina = metragem × 3,2 kg. A chapa forro (de baixo da telha forro) vem à parte em chapa_forro_m. EPS e cola arredondados para cima por pedido. Só pedidos liberados; acessórios (cumeeira, calha etc.) não entram.";
+    const nota = "Metragem = chapa trapézio: metros de telha × chapas por metro (sanduíche conta 2; forro, forro PVC, simples e semi 1), e bobina = metragem × 3,2 kg. A chapa forro (de baixo da telha forro) vem à parte em chapa_forro_m. EPS e cola arredondados para cima por pedido. Só pedidos liberados; acessórios (cumeeira, calha etc.) não entram.";
     const por = a.agrupar_por;
     if (por === "mes") return { nota, por_mes_da_primeira_entrega: m.porMes };
     if (por === "rota") return { nota, por_rota: m.porRota.map((r) => ({ ...r, valor_total: centavos(r.valor_total) })) };

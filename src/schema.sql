@@ -180,7 +180,7 @@ INSERT OR IGNORE INTO parametro_calculo (chave, valor, descricao) VALUES
 CREATE TABLE IF NOT EXISTS item_calculo (
   item_id        INTEGER PRIMARY KEY REFERENCES pedido_item (id) ON DELETE CASCADE,
   pedido_id      INTEGER NOT NULL,
-  categoria      TEXT NOT NULL,      -- SIMPLES | SANDUICHE | SEMI | FORRO | FORRO_PVC | PAINEL | ACESSORIO | SERVICO_PINTURA | REVENDA | SEM_PRODUTO
+  categoria      TEXT NOT NULL,      -- SIMPLES | SANDUICHE | SEMI | FORRO | TELHA_PVC | FORRO_PVC | PAINEL | ACESSORIO | SERVICO_PINTURA | REVENDA | SEM_PRODUTO
   situacao       TEXT NOT NULL,      -- calculado | revisar | sem_regra | revenda
   metros         REAL,               -- quantidade do item em M2 (metros lineares de telha)
   faces          INTEGER,            -- faces pintadas (0, 1 ou 2)

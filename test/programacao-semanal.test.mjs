@@ -94,3 +94,17 @@ test("material com 10% de segurança", () => {
   assert.equal(m.colaTubos, 10); // 9,9 → 10
   assert.equal(m.tintaKg, 55);
 });
+
+test("a bobina do forro (por cor) e o forro PVC são somados à parte, fora da bobina das telhas", () => {
+  const forro = (cor) => ({ perfil: "TR40", metros: 100, bobinaKg: 320, bobinaForroKg: 320, categoria: "FORRO", produto: `TELHA FORRO METÁLICO (${cor}) TR40` });
+  const pvc = { perfil: "TR25", metros: 50, bobinaKg: 160, categoria: "TELHA_PVC", produto: "TELHA FORRO PVC (CUMARU) - TR25" };
+  const m = materiaisDaSemana([{ itens: [forro("AMADEIRADO ESCURO"), forro("BRANCO"), pvc] }]);
+  assert.equal(m.bobinaKg, 800);
+  assert.equal(m.bobinaForroKg, 640);
+  assert.deepEqual(m.bobinaForroPorCor.map((x) => x.nome).sort(), ["Amadeirado escuro", "Branco"]);
+  assert.equal(m.chapaForroM, 200); // o PVC não é chapa metálica
+  assert.equal(m.forroPvcM, 50);
+  assert.deepEqual(m.forroPvcPorCor, [{ nome: "Cumaru", quantidade: 50 }]);
+  assert.equal(materiaisComMargem(m, 0.1).bobinaForroKg, 704);
+  assert.equal(materiaisComMargem(m, 0.1).forroPvcM, 55);
+});

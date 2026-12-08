@@ -32,7 +32,7 @@ export function ocultarDadosPessoais(texto) {
 /** Descrição das tabelas, enviada à IA junto com a ferramenta. */
 export const ESQUEMA_CONSULTA = `Tabelas (SQLite):
 pedidos(numero, codigo, grupo ['liberado'=carteira em aberto | 'aguardando'=aguardando liberação | 'encerrado'=entregue/cancelado], cliente, cidade, uf, rota_numero, rota, data_emissao, primeira_entrega, dias_para_entrega [negativo=atrasado], valor_total, recebido, saldo_a_receber, vencido, situacao_financeira ['vencido'|'a_vencer'|'quitado'|'sem_titulo'], proximo_vencimento, entrada_rotulo, entrada_valor, entrada_paga [0/1], entrada_vencimento, bobina_kg, eps_m, cola_tubos, tinta_kg, itens_a_revisar, itens_sem_regra, tipos_de_telha, condicao_pagamento, encerrado_situacao, encerrado_em, observacoes)
-itens(pedido_numero, produto_codigo, produto, unidade, status_item, quantidade, valor_unitario, data_entrega, medidas_texto, categoria ['SIMPLES'|'SANDUICHE'|'SEMI'|'FORRO'|'FORRO_PVC'|'PAINEL'|'ACESSORIO'|'SERVICO_PINTURA'|'REVENDA'|'SEM_PRODUTO'], situacao_calculo, metros_telha, faces_pintadas, bobina_kg, eps_m, cola_tubos, tinta_kg, aviso_calculo)
+itens(pedido_numero, produto_codigo, produto, unidade, status_item, quantidade, valor_unitario, data_entrega, medidas_texto, categoria ['SIMPLES'|'SANDUICHE'|'SEMI'|'FORRO'|'TELHA_PVC'|'FORRO_PVC'|'PAINEL'|'ACESSORIO'|'SERVICO_PINTURA'|'REVENDA'|'SEM_PRODUTO'], situacao_calculo, metros_telha, faces_pintadas, bobina_kg, eps_m, cola_tubos, tinta_kg, aviso_calculo)
 tintas(pedido_numero, cor, kg)
 titulos(pedido_numero, descricao, valor, recebido, saldo, data_vencimento, data_baixa, paga [0/1], forma_pagamento)
 parcelas_previstas(pedido_numero, parcela, valor, data_vencimento, observacao, forma_pagamento)

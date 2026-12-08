@@ -228,7 +228,7 @@
       <select id="f-rota" aria-label="Rota de entrega"><option value="">Rota: todas</option></select>
       <select id="f-tipo" aria-label="Tipo de telha">
         <option value="">Produto: todos</option><option value="SANDUICHE">Sanduíche</option><option value="SIMPLES">Simples</option>
-        <option value="SEMI">Semi-sanduíche</option><option value="FORRO">Forro</option>
+        <option value="SEMI">Semi-sanduíche</option><option value="FORRO">Forro</option><option value="TELHA_PVC">Telha forro PVC</option>
       </select>
       <button class="btn" id="f-limpar">Limpar filtros</button>
       <span class="grow"></span>
@@ -296,7 +296,7 @@ const brl2 = (v) => "R$ " + n2.format(v ?? 0);
 const data = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "—");
 const dias = (de, ate) => Math.round((Date.parse(ate + "T00:00:00") - Date.parse(de + "T00:00:00")) / 86400000);
 const norm = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const TIPOS = { SANDUICHE: "Sanduíche", SIMPLES: "Simples", SEMI: "Semi-sanduíche", FORRO: "Forro", FORRO_PVC: "Forro PVC", PAINEL: "Painel", ACESSORIO: "Acessórios", SERVICO_PINTURA: "Serviço de pintura", REVENDA: "Revenda", SEM_PRODUTO: "Sem produto" };
+const TIPOS = { SANDUICHE: "Sanduíche", SIMPLES: "Simples", SEMI: "Semi-sanduíche", FORRO: "Forro", TELHA_PVC: "Telha forro PVC", FORRO_PVC: "Forro PVC", PAINEL: "Painel", ACESSORIO: "Acessórios", SERVICO_PINTURA: "Serviço de pintura", REVENDA: "Revenda", SEM_PRODUTO: "Sem produto" };
 const STATUS_ITEM = { 1: "Aguardando liberação", 2: "Liberado", 3: "Atendido parcial", 4: "Atendido total" };
 // Pedido do qual parte já foi produzida e entregue (lançamento manual): o resto continua na carteira, com o material só do saldo.
 const chipParcial = (a) => a ? `<div class="small"><span class="badge b-blue" title="${esc(n0.format(a.entregue))} m² já produzidos e entregues em ${esc(a.data.split("-").reverse().join("/"))}; faltam ${esc(n0.format(a.saldo))} m². Lançamento manual, não baixado no Nomus.">Parcial: ${esc(n0.format(a.entregue))} de ${esc(n0.format(a.total))} m² entregues · saldo ${esc(n0.format(a.saldo))} m²</span></div>` : "";
@@ -664,7 +664,7 @@ function htmlDetalhe(d) {
         ${campo("Tinta", n1.format(m.tinta_kg) + " kg")}
         ${d.tintaPorCor.length ? campo("Tinta por cor", d.tintaPorCor.map((t) => `${esc(t.cor)} ${n1.format(t.kg)} kg`).join("<br>")) : ""}
       </div>
-      <p class="small muted" style="margin:10px 0 0">${m.ao_vivo ? "Itens aguardando liberação: cálculo feito na hora, fora dos totais da carteira. " : ""}EPS e cola arredondados para cima no total do pedido. ${m.itens_a_revisar ? `${m.itens_a_revisar} item(ns) a revisar. ` : ""}${m.itens_sem_regra ? `${m.itens_sem_regra} item(ns) sem regra de cálculo (acessórios, forro PVC ou painel) não entram nos totais.` : ""}</p>` : `<p class="muted">Sem cálculo para este pedido (rode o cálculo de materiais).</p>`}
+      <p class="small muted" style="margin:10px 0 0">${m.ao_vivo ? "Itens aguardando liberação: cálculo feito na hora, fora dos totais da carteira. " : ""}EPS e cola arredondados para cima no total do pedido. ${m.itens_a_revisar ? `${m.itens_a_revisar} item(ns) a revisar. ` : ""}${m.itens_sem_regra ? `${m.itens_sem_regra} item(ns) sem regra de cálculo (acessórios, forro PVC avulso ou painel) não entram nos totais.` : ""}</p>` : `<p class="muted">Sem cálculo para este pedido (rode o cálculo de materiais).</p>`}
     </div>
 
     <div class="cartao"><h3>Itens</h3><div class="tw"><table>
@@ -745,7 +745,7 @@ async function abrirMateriais() {
           .map(([r, v, s]) => `<div class="kpi"><div class="r">${r}</div><div class="v">${v}</div><div class="s">${esc(s)}</div></div>`).join("")}
       </div>
       <p class="small muted">Pedidos a partir do nº ${esc(estado.info?.pedidoMinimo ?? "")}. EPS e cola arredondados para cima por pedido (sem arredondar: EPS ${n0.format(t.eps_exato)} m, cola ${n0.format(t.cola_exato)} tubos).
-        ${t.itens_sem_regra ? `<span class="alerta-txt">${n0.format(t.itens_sem_regra)} itens sem regra de cálculo (acessórios, forro PVC, painel) ficam fora dos totais.</span>` : ""}</p>
+        ${t.itens_sem_regra ? `<span class="alerta-txt">${n0.format(t.itens_sem_regra)} itens sem regra de cálculo (acessórios, forro PVC avulso, painel) ficam fora dos totais.</span>` : ""}</p>
       <div class="filtros">
         <div role="group" aria-label="Visão" style="display:flex;gap:4px">
           <button class="btn" data-visao="pedido" aria-pressed="true">Por pedido</button>

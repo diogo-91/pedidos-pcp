@@ -11,7 +11,8 @@
 | Telha **semi-sanduíche** | chapa + EPS colado embaixo (sem a 2ª chapa) | bobina, EPS, cola | corte → (pintura) → colagem → expedição |
 | Telha **sanduíche** | 2 chapas com EPS no meio | bobina (2 chapas), EPS, cola | corte → (pintura) → colagem → expedição |
 | Telha **forro** (metálico) | chapa trapézio em cima + EPS + **chapa forro** embaixo (lisa/frisada, cores como amadeirado) | bobina (1 chapa trapézio), chapa forro, EPS, cola | corte (trapézio e chapa forro) → (pintura) → colagem → expedição |
-| Forro **PVC** | comprado de terceiros | — | só expedição (fora do cálculo de material) |
+| Telha **forro PVC** | chapa trapézio em cima + EPS + forro de **PVC** (comprado pronto) embaixo | bobina (1 chapa trapézio), forro PVC, EPS, cola | corte → (pintura) → colagem → expedição |
+| Forro **PVC** avulso | comprado de terceiros | — | só expedição (fora do cálculo de material) |
 | Calha, rufo, pingadeira | peças dobradas (com ou sem pintura, ou pré-pintado) | bobina/chapa | corte/dobra → (pintura) → expedição |
 | Translúcida, leitosa, parafusos, acessórios | revenda | — | separação/expedição |
 | Placas de EPS | produzidas internamente a partir de blocos | bloco de EPS | corte do bloco (setor EPS) |
@@ -53,14 +54,16 @@ Para cada item de telha, com `m` = metros (m²) de telha do item:
 
 | Material | Fórmula | Observações |
 |---|---|---|
-| **Chapas trapézio por m²** | simples 1 · semi 1 · sanduíche 2 · forro 1 | o forro usa 1 chapa trapézio da bobina; a chapa forro de baixo é contada à parte |
-| **Bobina (kg)** | m × chapas × **3,2 kg** | decisão de 30/11/2026: manter 3,2 (a planilha antiga usava 3,6) |
+| **Chapas trapézio por m²** | simples 1 · semi 1 · sanduíche 2 · forro 1 · forro PVC 1 | o forro usa 1 chapa trapézio da bobina; a chapa forro de baixo é contada à parte |
+| **Bobina (kg)** | m × chapas × **3,2 kg** | decisão de 30/11/2026: manter 3,2 (a planilha antiga usava 3,6). Só a chapa trapézio: a chapa forro usa outra bobina (linha abaixo) |
 | **Chapa forro (m)** | m (só forro) | 1 m de chapa forro por m² de telha forro |
-| **EPS (m)** | m (semi, sanduíche e forro; simples = 0) | total do pedido arredondado para cima |
-| **Cola (tubos)** | m × fator ÷ **50 m² por tubo**; fator 2 (sanduíche e forro), 1 (semi) | contar em **tubos**; total arredondado para cima |
+| **Bobina do forro (kg)** | m × **3,2 kg** (só forro metálico), separada por cor | 08/12/2026: cada cor (amadeirado, branco, natural, preto) tem bobina **própria**, que já vem pronta; não soma na bobina das telhas |
+| **Forro PVC (m)** | m (só telha forro PVC) | comprado pronto, separado por cor |
+| **EPS (m)** | m (semi, sanduíche, forro e forro PVC; simples = 0) | total do pedido arredondado para cima |
+| **Cola (tubos)** | m × fator ÷ **50 m² por tubo**; fator 2 (sanduíche, forro e forro PVC), 1 (semi) | contar em **tubos**; total arredondado para cima |
 | **Tinta (kg)** | m × faces ÷ **5 m² por kg** | por cor; duas faces com duas cores = metade para cada; **amadeirado não é tinta** (é o acabamento da chapa): no forro a cor da pintura é a do texto do item |
 
-Itens que não são telha (acessório, painel sem regra, forro PVC, serviço de pintura) não entram no cálculo
+Itens que não são telha (acessório, painel sem regra, forro PVC avulso, serviço de pintura) não entram no cálculo
 automático ou entram marcados como "revisar". Revenda não consome material de produção.
 
 **EPS interno**: bloco de 1.000 × 1.200 × 2.000 mm rende **84 m** — 84 placas de 1 m (trapézio) ou 42 placas de

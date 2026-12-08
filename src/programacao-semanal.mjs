@@ -203,9 +203,9 @@ export function nucleoDoProduto(descricao) {
   return /\bPIR\b/i.test(String(descricao ?? "")) ? "PIR" : "EPS";
 }
 
-/** Cor da chapa forro pela descrição ("TELHA FORRO METÁLICO (AMADEIRADO ESCURO + PIR) ..." -> "Amadeirado escuro"). */
+/** Cor do forro de baixo pela descrição ("TELHA FORRO METÁLICO (AMADEIRADO ESCURO + PIR) ..." -> "Amadeirado escuro"). */
 export function corDoForro(descricao) {
-  const m = /FORRO\s+MET[AÁ]LICO\s*\(([^)+]+)/i.exec(String(descricao ?? ""));
+  const m = /FORRO\s+(?:MET[AÁ]LICO|PVC)\s*\(([^)+]+)/i.exec(String(descricao ?? ""));
   return m ? nomeDaCor(m[1]) : "Cor do forro não informada";
 }
 
@@ -217,12 +217,19 @@ export function materiaisDaSemana(pedidos) {
   const somar = (mapa, chave, v) => mapa.set(chave, (mapa.get(chave) ?? 0) + (v || 0));
   const bobinaPorPerfil = new Map();
   const forroPorCor = new Map();
+  const bobinaForroPorCor = new Map();
+  const pvcPorCor = new Map();
   const tintaPorCor = new Map();
-  let bobina = 0, eps = 0, pir = 0, cola = 0, forro = 0;
+  let bobina = 0, eps = 0, pir = 0, cola = 0, forro = 0, pvc = 0;
   for (const p of pedidos) {
     for (const i of p.itens) {
       bobina += i.bobinaKg ?? 0;
       somar(bobinaPorPerfil, i.perfil, i.bobinaKg);
+      if (i.bobinaForroKg > 0) somar(bobinaForroPorCor, corDoForro(i.produto), i.bobinaForroKg);
+      if (i.categoria === "TELHA_PVC") {
+        pvc += i.metros ?? 0;
+        somar(pvcPorCor, corDoForro(i.produto), i.metros);
+      }
       if (nucleoDoProduto(i.produto) === "PIR") pir += i.epsM ?? 0;
       else eps += i.epsM ?? 0;
       cola += i.colaTubos ?? 0;
@@ -239,6 +246,10 @@ export function materiaisDaSemana(pedidos) {
     bobinaPorPerfil: lista(bobinaPorPerfil),
     chapaForroM: Math.round(forro * 10) / 10,
     chapaForroPorCor: lista(forroPorCor),
+    bobinaForroKg: Math.round([...bobinaForroPorCor.values()].reduce((t, v) => t + v, 0) * 10) / 10,
+    bobinaForroPorCor: lista(bobinaForroPorCor),
+    forroPvcM: Math.round(pvc * 10) / 10,
+    forroPvcPorCor: lista(pvcPorCor),
     epsM: Math.ceil(eps - 1e-9),
     pirM: Math.ceil(pir - 1e-9),
     colaTubos: Math.ceil(cola - 1e-9),
@@ -256,6 +267,10 @@ export function materiaisComMargem(m, margem) {
     bobinaPorPerfil: lista(m.bobinaPorPerfil),
     chapaForroM: Math.round(m.chapaForroM * f * 10) / 10,
     chapaForroPorCor: lista(m.chapaForroPorCor),
+    bobinaForroKg: Math.round((m.bobinaForroKg ?? 0) * f * 10) / 10,
+    bobinaForroPorCor: lista(m.bobinaForroPorCor ?? []),
+    forroPvcM: Math.round((m.forroPvcM ?? 0) * f * 10) / 10,
+    forroPvcPorCor: lista(m.forroPvcPorCor ?? []),
     epsM: Math.ceil(m.epsM * f - 1e-9),
     pirM: Math.ceil(m.pirM * f - 1e-9),
     colaTubos: Math.ceil(m.colaTubos * f - 1e-9),
