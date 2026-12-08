@@ -406,15 +406,32 @@ function programacaoDoMes(mes) {
   const sync = db.prepare("SELECT MAX(finalizado_em) AS m FROM sync_run WHERE status = 'ok'").get().m;
   const guardada = cacheProgramacao.get(mes);
   if (guardada && guardada.sync === sync && Date.now() - guardada.em < 10 * 60_000) return guardada.dado;
-  const { registroDeHoje, ...dado } = gerarProgramacao(db, { mes });
-  try {
-    registrarAdiantados(escrita(), registroDeHoje);
-  } catch (erro) {
-    console.error("[programacao] não registrou o adiantamento:", erro.message); // a tela não pode falhar por isso
-  }
+  const { registro, ...dado } = gerarProgramacao(db, { mes });
+  guardarPlanoDeCorte(registro);
   cacheProgramacao.set(mes, { sync, em: Date.now(), dado });
   return dado;
 }
+
+/** Registra o plano de corte e pintura; a tela não pode falhar por isso. */
+function guardarPlanoDeCorte(registro) {
+  try {
+    registrarAdiantados(escrita(), registro);
+  } catch (erro) {
+    console.error("[programacao] não registrou o plano de corte:", erro.message);
+  }
+}
+
+// O plano é guardado mesmo que ninguém abra a tela (no sábado, por exemplo).
+function guardarPlanoPeriodicamente() {
+  try {
+    const mes = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
+    guardarPlanoDeCorte(gerarProgramacao(db, { mes }).registro);
+  } catch (erro) {
+    console.error("[programacao] não calculou o plano de corte:", erro.message);
+  }
+}
+setTimeout(guardarPlanoPeriodicamente, 20_000).unref();
+setInterval(guardarPlanoPeriodicamente, 30 * 60_000).unref();
 
 function enviarJson(res, status, corpo) {
   const texto = JSON.stringify(corpo);

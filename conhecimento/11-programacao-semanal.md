@@ -76,7 +76,10 @@
 - Só se pinta telha cortada em dia anterior. No corte adiantado, o que ainda vai ser pintado vem primeiro.
 - A lista de produção de cada dia (colagem e expedição) não muda; o pedido aparece marcado com o dia em que foi cortado
   ou pintado. A **bobina do corte adiantado precisa estar disponível antes**.
-- A lista adiantada de hoje é guardada na primeira vez que a programação é aberta e não volta nos dias seguintes.
+- **O que foi mandado cortar não é cortado de novo.** O serviço guarda a lista de cada dia sozinho (mesmo que ninguém
+  abra a tela), já na véspera, e considera feito o que está nela, ainda que o pedido mude de dia.
+- O sistema supõe que a lista foi cumprida. Se algo não foi cortado, o pedido continua no dia de produção com a data do
+  corte marcada, e o PCP precisa providenciar.
 - Colagem, expedição e logística não adiantam: não se despacha o que não foi colado.
 - Adiantar não cria serviço: o corte termina a carteira antes e fica parado até liberar pedido novo.
 

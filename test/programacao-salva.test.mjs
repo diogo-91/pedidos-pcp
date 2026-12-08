@@ -139,9 +139,40 @@ test("o corte adiantado de hoje é registrado e não volta para a lista no dia s
   const db = banco([[1500, 100, 1000, 0], [1501, 100, 300, 0]]);
   salvarSemana(db, db, { inicio: "2026-12-07", dias: { "2026-12-08": [1500], "2026-12-10": [1501] }, hoje: HOJE });
   const naSegunda = mes(db, "2026-12-07"); // segunda: corta para terça e adianta o de quinta
-  assert.deepEqual(naSegunda.registroDeHoje.corte, ["1501"]);
-  registrarAdiantados(db, naSegunda.registroDeHoje);
+  assert.deepEqual(naSegunda.registro.deHoje.find((r) => r.etapa === "corte").chaves, ["1500", "1501"]);
+  registrarAdiantados(db, naSegunda.registro);
   const naTerca = mes(db, "2026-12-08").semanas[0];
   assert.equal(naTerca.dias[1].pedidos[0].cortadoEm, "2026-12-07");
   assert.equal(naTerca.dias[1].setores.corte.m2, 0);
+});
+
+/** Pedidos que ainda aparecem para cortar a partir de `data`. */
+const aCortar = (semana, data) => [...new Set(semana.dias.filter((d) => d.corte >= data).flatMap((d) => [
+  ...d.pedidos.filter((p) => !p.cortadoEm).map((p) => p.numero), ...d.adiantados.corte.map((a) => a.numero),
+]))];
+const comSabado = () => {
+  const db = banco([[1500, 100, 10, 0], [1501, 100, 10, 0]]);
+  salvarSemana(db, db, { inicio: "2026-12-14", dias: { "2026-12-14": [1500], "2026-12-16": [1501] }, hoje: "2026-12-08" });
+  const ver = (hoje) => {
+    const r = mes(db, hoje);
+    registrarAdiantados(db, r.registro);
+    return r.semanas.find((s) => s.inicio === "2026-12-14");
+  };
+  return { db, ver };
+};
+
+test("o que foi para o corte de sábado não volta, mesmo que ninguém abra a tela no sábado", () => {
+  const { ver } = comSabado();
+  ver("2026-12-11"); // sexta: a lista do sábado (1500 e o 1501 adiantado) já fica guardada
+  assert.deepEqual(aCortar(ver("2026-12-14"), "2026-12-14"), []);
+});
+
+test("pedido já cortado e depois movido de dia não é cortado de novo", () => {
+  const { db, ver } = comSabado();
+  ver("2026-12-11");
+  ver("2026-12-12");
+  salvarSemana(db, db, { inicio: "2026-12-14", dias: { "2026-12-16": [1501], "2026-12-17": [1500] }, hoje: "2026-12-14" });
+  const s = ver("2026-12-14");
+  assert.deepEqual(aCortar(s, "2026-12-14"), []);
+  assert.equal(s.dias.find((d) => d.dia === "2026-12-17").pedidos[0].cortadoEm, "2026-12-12");
 });

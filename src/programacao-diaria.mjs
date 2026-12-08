@@ -221,11 +221,11 @@ function fecharDia(r, capacidade) {
  *
  * Primeiro entra o que é do próprio dia e ainda não foi feito; depois, o dos dias seguintes que cabe, na ordem. Só se
  * pinta o que já foi cortado em dia anterior. Dia que já passou não recebe adiantamento. `registrado`
- * ({ corte: { data: [chave] }, corteForro: {...}, pintura: {...} }) é o que já foi mandado fazer em dias anteriores ou hoje: não volta para
- * a lista, e a lista de hoje não muda ao longo do dia.
+ * ({ corte: { data: [chave] }, corteForro: {...}, pintura: {...} }) é tudo o que foi mandado fazer em cada data: o de
+ * datas passadas não volta para a lista (mesmo que o pedido mude de dia), e a lista adiantada de hoje não muda.
  *
  * Devolve, para cada dia, { corte, corteForro, pintura } com { uso, adiantados: [entrada com `producao`], feitosAntes: Map(chave →
- * data) }, e em `hoje` o que registrar.
+ * data) }, e em `planejado` o que cada data a partir de hoje manda fazer, no formato de `registrado`.
  */
 export function adiantarEtapas(dias, capacidade, { hoje, registrado = {} }) {
   const ETAPAS = {
@@ -233,7 +233,7 @@ export function adiantarEtapas(dias, capacidade, { hoje, registrado = {} }) {
     corte: { setor: "corte", quando: (d) => d.corte, liberada: () => true, primeiro: (e) => e.carga.pintura > 0 },
     corteForro: { setor: "corteForro", quando: (d) => d.corte, liberada: () => true },
     // Serviço de pintura não passa pelo corte; telha só vai para a pintura depois de cortada.
-    pintura: { setor: "pintura", quando: (d) => d.dia, liberada: (e, data, feito) => !(e.carga.corte > 0) || (feito.corte.get(e.chave) ?? "9999") < data },
+    pintura: { setor: "pintura", quando: (d) => d.dia, liberada: (e, data, feito) => !(e.carga.corte > 0) || (feito.corte.get(e.chave) ?? feito.corte.get(e.chave.split("/")[0]) ?? "9999") < data },
   };
   const feito = { corte: new Map(), corteForro: new Map(), pintura: new Map() }; // chave → data em que é feito
   for (const etapa of Object.keys(ETAPAS)) {
@@ -241,7 +241,9 @@ export function adiantarEtapas(dias, capacidade, { hoje, registrado = {} }) {
       if (data < hoje) for (const c of chaves) feito[etapa].set(c, data);
     }
   }
-  const deHoje = { corte: null, corteForro: null, pintura: null };
+  const planejado = { corte: {}, corteForro: {}, pintura: {} };
+  // Pedido feito inteiro e depois dividido em partes continua feito.
+  const quandoFoi = (etapa, chave) => feito[etapa].get(chave) ?? feito[etapa].get(chave.split("/")[0]);
   const resultado = dias.map(() => ({}));
 
   dias.forEach((dia, i) => {
@@ -251,7 +253,7 @@ export function adiantarEtapas(dias, capacidade, { hoje, registrado = {} }) {
       const feitosAntes = new Map();
       const adiantados = [];
       for (const e of dia.entradas.filter((e) => e.carga[setor] > 0)) {
-        const antes = feito[etapa].get(e.chave);
+        const antes = quandoFoi(etapa, e.chave);
         if (antes && antes < data) feitosAntes.set(e.chave, antes);
         else {
           uso += e.carga[setor];
@@ -262,18 +264,19 @@ export function adiantarEtapas(dias, capacidade, { hoje, registrado = {} }) {
         const congelada = data === hoje && registrado[etapa]?.[hoje] ? new Set(registrado[etapa][hoje]) : null;
         const proximos = dias.slice(i + 1).flatMap((depois) => depois.entradas.map((e) => ({ e, producao: depois.dia })));
         for (const { e, producao } of [...proximos.filter((x) => primeiro(x.e)), ...proximos.filter((x) => !primeiro(x.e))]) {
-          if (!(e.carga[setor] > 0) || feito[etapa].has(e.chave) || (congelada && !congelada.has(e.chave))) continue;
+          if (!(e.carga[setor] > 0) || quandoFoi(etapa, e.chave) || (congelada && !congelada.has(e.chave))) continue;
           if (!liberada(e, data, feito) || uso + e.carga[setor] > capacidade[setor] + 1e-9) continue;
           uso += e.carga[setor];
           feito[etapa].set(e.chave, data);
           adiantados.push({ ...e, producao });
         }
-        if (data === hoje) deHoje[etapa] = adiantados.map((e) => e.chave);
+        const doDia = dia.entradas.filter((e) => e.carga[setor] > 0 && !feitosAntes.has(e.chave));
+        planejado[etapa][data] = [...(planejado[etapa][data] ?? []), ...doDia.map((e) => e.chave), ...adiantados.map((e) => e.chave)];
       }
       resultado[i][etapa] = { uso, adiantados, feitosAntes };
     }
   });
-  return { dias: resultado, hoje: deHoje };
+  return { dias: resultado, planejado };
 }
 
 /** Distância em linha reta (km) entre dois pontos. */

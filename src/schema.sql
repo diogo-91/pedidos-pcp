@@ -248,7 +248,7 @@ CREATE TABLE IF NOT EXISTS programacao_semana (
   salvo_por  TEXT NOT NULL DEFAULT ''
 );
 
--- Corte e pintura adiantados já mandados fazer em cada dia (para não voltarem à lista no dia seguinte).
+-- Tudo que cada data mandou cortar e pintar (para não voltar à lista depois, mesmo que o pedido mude de dia).
 CREATE TABLE IF NOT EXISTS programacao_adiantado (
   dia    TEXT NOT NULL,
   etapa  TEXT NOT NULL,                 -- 'corte', 'corteForro' ou 'pintura'

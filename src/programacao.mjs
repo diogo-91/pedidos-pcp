@@ -396,7 +396,7 @@ export function transferirPedido(db, escrita, { numero, de, para, por = "", hoje
 
 const ETAPAS_ADIANTAVEIS = ["corte", "corteForro", "pintura"];
 
-/** O corte e a pintura adiantados já mandados fazer: { corte: { data: [chave] }, corteForro: {...}, pintura: {...} }. */
+/** Tudo que cada data mandou cortar e pintar: { corte: { data: [chave] }, corteForro: {...}, pintura: {...} }. */
 function lerAdiantados(db) {
   const registrado = { corte: {}, corteForro: {}, pintura: {} };
   for (const l of db.prepare("SELECT dia, etapa, chaves FROM programacao_adiantado").all()) {
@@ -405,15 +405,32 @@ function lerAdiantados(db) {
   return registrado;
 }
 
-/** Guarda a lista adiantada de hoje na primeira vez que ela é calculada (`registro` vem de gerarProgramacao). */
+/**
+ * Guarda o plano de corte e pintura (`registro` vem de gerarProgramacao). A próxima data é atualizada até chegar o dia;
+ * no dia, vale a primeira gravação (a lista que o setor recebeu).
+ */
 export function registrarAdiantados(escrita, registro) {
-  const inserir = escrita.prepare("INSERT OR IGNORE INTO programacao_adiantado (dia, etapa, chaves) VALUES (?, ?, ?)");
-  for (const etapa of ETAPAS_ADIANTAVEIS) {
-    if (registro?.[etapa]?.length) inserir.run(registro.dia, etapa, JSON.stringify(registro[etapa]));
-  }
+  const gravar = (verbo, lista) => {
+    const comando = escrita.prepare(`INSERT OR ${verbo} INTO programacao_adiantado (dia, etapa, chaves) VALUES (?, ?, ?)`);
+    for (const { dia, etapa, chaves } of lista ?? []) comando.run(dia, etapa, JSON.stringify(chaves));
+  };
+  gravar("IGNORE", registro?.deHoje);
+  gravar("REPLACE", registro?.proximas);
 }
 
-/** Aplica o corte e a pintura adiantados nas semanas (em ordem de data) e devolve o que registrar hoje. */
+/** Do que foi planejado, o que gravar: a data de hoje e a próxima de cada etapa (o sábado já fica guardado na sexta). */
+function registroDoPlano(planejado, hoje) {
+  const registro = { deHoje: [], proximas: [] };
+  for (const etapa of ETAPAS_ADIANTAVEIS) {
+    const datas = Object.keys(planejado[etapa]).sort();
+    const proxima = datas.find((d) => d > hoje);
+    if (planejado[etapa][hoje]?.length) registro.deHoje.push({ dia: hoje, etapa, chaves: planejado[etapa][hoje] });
+    if (proxima) registro.proximas.push({ dia: proxima, etapa, chaves: planejado[etapa][proxima] });
+  }
+  return registro;
+}
+
+/** Aplica o corte e a pintura adiantados nas semanas (em ordem de data) e devolve o que registrar. */
 function adiantarNasSemanas(semanas, ctx, hoje, registrado) {
   const dias = semanas.flatMap((s) => s.dias).sort((a, b) => a.dia.localeCompare(b.dia));
   const plano = adiantarEtapas(dias, ctx.capacidade, { hoje, registrado });
@@ -443,7 +460,7 @@ function adiantarNasSemanas(semanas, ctx, hoje, registrado) {
       s.setores[setor] = usar(s.setores[setor], s.dias.reduce((t, d) => t + d.setores[setor].m2, 0), s.setores[setor].capacidade);
     }
   }
-  return { dia: hoje, ...plano.hoje };
+  return registroDoPlano(plano.planejado, hoje);
 }
 
 /** Descarta o plano gravado: a semana volta a ser calculada pelo agente. */
@@ -505,7 +522,7 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo() }) {
       ],
     };
   });
-  const registroDeHoje = adiantarNasSemanas(todas, ctx, hoje, lerAdiantados(db));
+  const registro = adiantarNasSemanas(todas, ctx, hoje, lerAdiantados(db));
   const doMes = todas.filter((s) => s.mes === mes).map(({ mes: _mes, ...s }) => s);
 
   // Onde cada pedido está hoje, para a lista de "incluir pedido".
@@ -519,7 +536,7 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo() }) {
   const comBobina = (lista) => lista.filter((p) => p.bobinaKg > 0);
   return {
     mes,
-    registroDeHoje,
+    registro,
     geradoEm: new Date().toISOString(),
     ultimaSync: db.prepare("SELECT MAX(finalizado_em) AS m FROM sync_run WHERE status = 'ok'").get().m,
     parametros: { ...ctx.semana, capacidadeDiaria: ctx.capacidade, margemDeMaterial: ctx.margem },

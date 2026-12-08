@@ -88,7 +88,7 @@ test("corte com folga adianta os próximos dias, sem passar a capacidade", () =>
   assert.equal(r.dias[0].corte.uso, 1400);
   assert.equal(r.dias[1].corte.uso, 800); // só o 2: o 3 já foi cortado e o 4 não cabe junto
   assert.equal(r.dias[1].corte.feitosAntes.get("3"), "2026-12-07");
-  assert.deepEqual(r.hoje.corte, ["3"]);
+  assert.deepEqual(r.planejado.corte["2026-12-07"], ["1", "3"]);
 });
 
 test("pintura só adianta o que já foi cortado; serviço de pintura não precisa de corte", () => {
