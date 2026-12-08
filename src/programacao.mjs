@@ -209,10 +209,11 @@ function montarDia(dia, pedidosDoDia, ctx) {
       perfil: unicos(p, "perfil"), cor: unicos(p, "cor"), novo: p.dataEmissao >= ctx.semana.dataDeCorte, temRecebivel: p.aReceber > ctx.semana.recebivelMinimo,
       aReceber: Math.max(0, p.aReceber), aReceberNoDia: aReceberNoDia(p), foraDaCarteira: Boolean(p.foraDaCarteira),
       parte: p.parte ? { numero: p.parte.numero, de: p.parte.de } : null,
+      forroM: Math.round(cargaDosSetores(p).corteForro * 10) / 10,
     })),
     // Cada pedido (ou parte) do dia, para adiantar corte e pintura; sai antes de ir para a tela.
     entradas: pedidosDoDia.map((p) => ({
-      chave: p.parte ? `${p.numero}/${p.parte.numero}` : String(p.numero), numero: p.numero, codigo: p.codigo, cliente: p.cliente,
+      chave: p.parte ? `${p.numero}/${p.parte.numero}` : String(p.numero), numero: p.numero, codigo: p.codigo, cliente: p.cliente, perfil: unicos(p, "perfil"), cor: unicos(p, "cor"),
       bobinaKg: Math.round(p.bobinaKg * 10) / 10, parte: p.parte ? { numero: p.parte.numero, de: p.parte.de } : null, carga: cargaDosSetores(p),
     })),
     // Pedido dividido em dias carrega parte a parte (o inteiro não caberia na logística de um dia).
@@ -424,7 +425,7 @@ function adiantarNasSemanas(semanas, ctx, hoje, registrado) {
       const { uso, adiantados } = plano.dias[i][etapa];
       d.setores[etapa] = usar(d.setores[etapa], uso, ctx.capacidade[etapa]);
       d.adiantados[etapa] = adiantados.map((e) => ({
-        numero: e.numero, codigo: e.codigo, cliente: e.cliente, parte: e.parte, producao: e.producao, m: metros(e.carga[etapa]),
+        numero: e.numero, codigo: e.codigo, cliente: e.cliente, perfil: e.perfil, cor: e.cor, parte: e.parte, producao: e.producao, m: metros(e.carga[etapa]),
         // a bobina é da telha: precisa estar disponível no dia deste corte
         bobinaKg: etapa === "corte" ? e.bobinaKg : 0,
       }));
