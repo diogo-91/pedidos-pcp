@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agruparSemana, capacidadeDaSemana, cargaDosSetores, materiaisComMargem, nomeDaCor, ordemDePrioridade, perfilDoProduto, regiaoDaRota, resumirSemana } from "../src/programacao-semanal.mjs";
+import { consumoDoPedido, agruparSemana, capacidadeDaSemana, cargaDosSetores, materiaisComMargem, nomeDaCor, ordemDePrioridade, perfilDoProduto, regiaoDaRota, resumirSemana } from "../src/programacao-semanal.mjs";
 
 const params = { bobinaKgPorSemana: 1000, kgPorMetroDeChapa: 3.2, dataDeCorte: "2026-12-03", maximoAntigos: 0.3, minimoComRecebivel: 0.7, recebivelMinimo: 1 };
 let n = 0;
@@ -107,4 +107,14 @@ test("a bobina do forro (por cor) e o forro PVC são somados à parte, fora da b
   assert.deepEqual(m.forroPvcPorCor, [{ nome: "Cumaru", quantidade: 50 }]);
   assert.equal(materiaisComMargem(m, 0.1).bobinaForroKg, 704);
   assert.equal(materiaisComMargem(m, 0.1).forroPvcM, 55);
+});
+
+test("consumo do pedido: por material e cor, com a mesma soma do material da semana", () => {
+  const pedido = { itens: [
+    { perfil: "TR40", categoria: "FORRO", metros: 10, bobinaKg: 32, bobinaForroKg: 32, epsM: 10, colaTubos: 0.4, produto: "TELHA FORRO METÁLICO (BRANCO + PIR) TR40", tintas: [{ cor: "CERAMICA", kg: 2 }] },
+    { perfil: "TR25", categoria: "TELHA_PVC", metros: 5, bobinaKg: 16, epsM: 5, colaTubos: 0.2, produto: "TELHA FORRO PVC (CUMARU) - TR25", tintas: [] },
+  ] };
+  assert.deepEqual(consumoDoPedido(pedido), {
+    "bobina:TR40": 32, "bobinaForro:Branco": 32, pir: 10, cola: 0.6, "tinta:Ceramica": 2, "bobina:TR25": 16, "forroPvc:Cumaru": 5, eps: 5,
+  });
 });

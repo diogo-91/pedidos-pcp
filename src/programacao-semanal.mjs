@@ -258,6 +258,24 @@ export function materiaisDaSemana(pedidos) {
   };
 }
 
+/**
+ * Quanto um pedido consome de cada material, sem margem nem arredondamento para cima, para a tela listar os pedidos de uma
+ * linha do material. Chaves: "bobina:TR40", "bobinaForro:Branco", "forroPvc:Cumaru", "eps", "pir", "cola", "tinta:Branco".
+ */
+export function consumoDoPedido(pedido) {
+  const c = {};
+  const somar = (chave, v) => { if (v > 0) c[chave] = Math.round(((c[chave] ?? 0) + v) * 1000) / 1000; };
+  for (const i of pedido.itens ?? []) {
+    somar(`bobina:${i.perfil}`, i.bobinaKg);
+    somar(`bobinaForro:${corDoForro(i.produto)}`, i.bobinaForroKg);
+    if (i.categoria === "TELHA_PVC") somar(`forroPvc:${corDoForro(i.produto)}`, i.metros);
+    somar(nucleoDoProduto(i.produto) === "PIR" ? "pir" : "eps", i.epsM);
+    somar("cola", i.colaTubos);
+    for (const t of i.tintas ?? []) somar(`tinta:${nomeDaCor(t.cor)}`, t.kg);
+  }
+  return c;
+}
+
 /** Material com margem de segurança (ex.: 0,10 = 10% a mais). Isolante e cola arredondados para cima. */
 export function materiaisComMargem(m, margem) {
   const f = 1 + margem;

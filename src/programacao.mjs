@@ -11,7 +11,7 @@ import { rotaDaCidade } from "./rotas.mjs";
 import { CONFIG_PADRAO, lerConfig } from "./programacao-config.mjs";
 import { adiantarEtapas, dividirPedido, encherDias, estimarRota, PARAMETROS_LOGISTICA } from "./programacao-diaria.mjs";
 import {
-  agruparSemana, capacidadeDaSemana, cargaDosSetores, corDoForro, materiaisComMargem, materiaisDaSemana, nomeDaCor, NOMES_DOS_SETORES, ordemDePrioridade,
+  agruparSemana, capacidadeDaSemana, cargaDosSetores, consumoDoPedido, corDoForro, materiaisComMargem, materiaisDaSemana, nomeDaCor, NOMES_DOS_SETORES, ordemDePrioridade,
   perfilDoProduto, regiaoDaRota, resumirSemana, usoDosSetores, PARAMETROS_SEMANA,
 } from "./programacao-semanal.mjs";
 
@@ -602,7 +602,7 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo() }) {
       ...s,
       pedidos: s.pedidos.map((p) => ({
         numero: p.numero, codigo: p.codigo, cliente: p.cliente, cidade: p.cidade, rotaNumero: p.rotaNumero, rota: p.rota, regiao: p.regiao, prazo: p.prazo, dataEmissao: p.dataEmissao,
-        bobinaKg: p.bobinaKg, m2: Math.round(telha(p) * 10) / 10, perfil: unicos(p, "perfil"), cor: unicos(p, "cor"), novo: p.novo, temRecebivel: p.temRecebivel, aReceber: Math.max(0, p.aReceber),
+        bobinaKg: p.bobinaKg, m2: Math.round(telha(p) * 10) / 10, perfil: unicos(p, "perfil"), cor: unicos(p, "cor"), novo: p.novo, temRecebivel: p.temRecebivel, aReceber: Math.max(0, p.aReceber), consumo: consumoDoPedido(p),
       })),
     })),
   };
