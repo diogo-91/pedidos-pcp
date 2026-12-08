@@ -98,64 +98,33 @@ function ordenar(lista, novos) {
 }
 
 /**
- * Monta a semana a partir da carteira. Cada pedido: { numero, codigo, cliente, dataEmissao, prazo, bobinaKg,
- * aReceber, rotaNumero, rota, itens: [{ perfil, cor, bobinaKg, metros }] }. Pedidos sem bobina são ignorados.
+ * Ordem em que os pedidos devem entrar na produção, mantendo as proporções da semana (no máximo 30% antigos, no mínimo
+ * 70% com recebível) enquanto houver pedidos dos dois tipos. Cada pedido: { numero, codigo, dataEmissao, prazo,
+ * bobinaKg, aReceber, rotaNumero, itens: [{ perfil, cor, bobinaKg, metros }] }. Quem não ocupa nenhum setor fica de fora.
  */
-export function montarSemana(carteira, params = PARAMETROS_SEMANA) {
-  const candidatos = carteira.filter((p) => p.bobinaKg > 0);
+export function ordemDePrioridade(carteira, params = PARAMETROS_SEMANA) {
+  const candidatos = carteira.filter((p) => Object.values(cargaDosSetores(p)).some((m) => m > 0));
   const filas = {
     novos: ordenar(candidatos.filter((p) => ehNovo(p, params)), true),
     antigos: ordenar(candidatos.filter((p) => !ehNovo(p, params)), false),
   };
-  const escolhidos = [];
-  const avisos = [];
-  let kg = 0;
-  const limites = params.capacidadeDaSemana ?? null;
-  const usoSetores = Object.fromEntries(Object.keys(CAPACIDADE_DIARIA).map((s) => [s, 0]));
-  const carga = new Map(candidatos.map((p) => [p, cargaDosSetores(p)]));
-  const conta = () => ({
-    total: escolhidos.length,
-    antigos: escolhidos.filter((p) => !ehNovo(p, params)).length,
-    semRecebivel: escolhidos.filter((p) => !temRecebivel(p, params)).length,
-  });
-  const cabe = (p) =>
-    kg + p.bobinaKg <= params.bobinaKgPorSemana &&
-    (!limites || Object.entries(limites).every(([setor, cap]) => usoSetores[setor] + carga.get(p)[setor] <= cap + 1e-9));
-
-  /** Próximo da fila que cabe; se pedirRecebivel, prefere o primeiro que cabe e tem recebível. */
-  const proximo = (fila, pedirRecebivel) => {
-    const queCabem = fila.filter(cabe);
-    if (!queCabem.length) return null;
-    if (pedirRecebivel) return queCabem.find((p) => temRecebivel(p, params)) ?? queCabem[0];
-    return queCabem[0];
-  };
-
-  for (;;) {
-    const c = conta();
-    // Antigo só se continuar dentro de 30% (ou se não houver novo que caiba: completa com antigos).
-    const antigoDentroDoLimite = (c.antigos + 1) / (c.total + 1) <= params.maximoAntigos + 1e-9;
-    const semRecebivelEstoura = (c.semRecebivel + 1) / (c.total + 1) > 1 - params.minimoComRecebivel + 1e-9;
-    const novo = proximo(filas.novos, semRecebivelEstoura);
-    const antigo = proximo(filas.antigos, semRecebivelEstoura);
-    let escolhido = null;
-    if (antigo && antigoDentroDoLimite && (!novo || prioridadeDoAntigo(antigo, novo))) escolhido = antigo;
-    else if (novo) escolhido = novo;
-    else if (antigo) escolhido = antigo; // acabaram os novos: completa com antigos
-    if (!escolhido) break;
-    escolhidos.push(escolhido);
-    kg += escolhido.bobinaKg;
-    for (const [setor, m] of Object.entries(carga.get(escolhido))) usoSetores[setor] += m;
-    for (const fila of Object.values(filas)) {
-      const i = fila.indexOf(escolhido);
-      if (i >= 0) fila.splice(i, 1);
-    }
+  const ordem = [];
+  let antigos = 0;
+  let semRecebivel = 0;
+  while (filas.novos.length || filas.antigos.length) {
+    const antigoDentroDoLimite = (antigos + 1) / (ordem.length + 1) <= params.maximoAntigos + 1e-9;
+    const pedirRecebivel = (semRecebivel + 1) / (ordem.length + 1) > 1 - params.minimoComRecebivel + 1e-9;
+    const proximo = (fila) => (pedirRecebivel && fila.find((p) => temRecebivel(p, params))) || fila[0];
+    const novo = proximo(filas.novos);
+    const antigo = proximo(filas.antigos);
+    const escolhido = antigo && (!novo || (antigoDentroDoLimite && prioridadeDoAntigo(antigo, novo))) ? antigo : novo;
+    ordem.push(escolhido);
+    if (!ehNovo(escolhido, params)) antigos++;
+    if (!temRecebivel(escolhido, params)) semRecebivel++;
+    const fila = ehNovo(escolhido, params) ? filas.novos : filas.antigos;
+    fila.splice(fila.indexOf(escolhido), 1);
   }
-
-  const maiores = candidatos.filter((p) => p.bobinaKg > params.bobinaKgPorSemana);
-  const toneladas = (params.bobinaKgPorSemana / 1000).toLocaleString("pt-BR");
-  for (const p of maiores) avisos.push(`${p.codigo} sozinho passa de ${toneladas} t (${Math.round(p.bobinaKg)} kg): precisa ser dividido pelo PCP.`);
-  const { resumo, avisos: avisosDoResumo } = resumirSemana(escolhidos, params);
-  return { pedidos: escolhidos, sobra: { novos: filas.novos, antigos: filas.antigos }, resumo, avisos: [...avisosDoResumo, ...avisos] };
+  return ordem;
 }
 
 /** Resumo e avisos de um conjunto de pedidos da semana (proporções, bobina, metragem, recebíveis e setores). */
@@ -168,18 +137,12 @@ export function resumirSemana(pedidos, params = PARAMETROS_SEMANA) {
   // Numa semana editada à mão (params.manual) o aviso não explica o motivo: a escolha foi do PCP.
   const percentual = (v) => `${Math.round(v * 100)}%`;
   if (total && antigos / total > params.maximoAntigos + 1e-9) {
-    avisos.push(`Antigos acima de ${percentual(params.maximoAntigos)} (${antigos} de ${total})${params.manual ? "." : ": não havia pedidos novos suficientes; a semana foi completada com antigos."}`);
+    avisos.push(`Antigos acima de ${percentual(params.maximoAntigos)} (${antigos} de ${total})${params.manual ? "." : ": entraram para encher a capacidade dos dias."}`);
   }
   if (total && comRecebivel / total < params.minimoComRecebivel - 1e-9) {
-    avisos.push(`Só ${comRecebivel} de ${total} pedidos com recebível (meta: ${percentual(params.minimoComRecebivel)})${params.manual ? "." : ": faltaram pedidos com valor a receber."}`);
+    avisos.push(`Só ${comRecebivel} de ${total} pedidos com recebível (meta: ${percentual(params.minimoComRecebivel)})${params.manual ? "." : ": os demais entraram para encher a capacidade dos dias."}`);
   }
   const setores = params.capacidadeDaSemana ? usoDosSetores(pedidos, params.capacidadeDaSemana) : null;
-  if (setores) {
-    const cheios = Object.entries(setores).filter(([, u]) => u.ocupacao >= 95).map(([s, u]) => `${NOMES_DOS_SETORES[s]} (${u.ocupacao.toLocaleString("pt-BR")}%)`);
-    if (!params.manual && cheios.length && kg < params.bobinaKgPorSemana * 0.95) {
-      avisos.push(`A capacidade de ${cheios.join(", ")} limitou a semana antes das ${(params.bobinaKgPorSemana / 1000).toLocaleString("pt-BR")} t de bobina.`);
-    }
-  }
   return {
     resumo: {
       pedidos: total,

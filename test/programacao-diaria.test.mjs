@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { distanciaKm, distribuirNosDias, encaixarNaFolga, estimarRota, ordemDaCor } from "../src/programacao-diaria.mjs";
+import { distanciaKm, encherDias, estimarRota, ordemDaCor } from "../src/programacao-diaria.mjs";
 
 let n = 0;
 const pedido = (rota, metros, prazo, cor = "Sem pintura", perfil = "TR25", cola = false) => ({
@@ -9,57 +9,53 @@ const pedido = (rota, metros, prazo, cor = "Sem pintura", perfil = "TR25", cola 
 });
 const CAP = { corte: 1500, pintura: 1000, colagem: 1000, expedicao: 1500, logistica: 1500 };
 
-test("divide nos dias pela capacidade de cada setor, região mais urgente primeiro e junta", () => {
-  const pedidos = [pedido(1, 600, "2026-12-20"), pedido(1, 600, "2026-12-20"), pedido(11, 600, "2026-11-01"), pedido(11, 600, "2026-11-02"), pedido(14, 600, "2026-12-30")];
-  const r = distribuirNosDias(pedidos, ["2026-12-07", "2026-12-08", "2026-12-09"], CAP);
-  assert.deepEqual(r.dias.map((d) => d.regioes), [["Grande SP / capital"], ["Sorocaba e região"], ["Litoral"]]);
-  assert.deepEqual(r.dias.map((d) => d.setores.corte.m2), [1200, 1200, 600]);
-  assert.equal(r.dias[0].setores.corte.ocupacao, 80);
-  assert.equal(r.naoCouberam.length, 0);
+const DIAS = ["2026-12-07", "2026-12-08", "2026-12-09"];
+
+test("enche o dia misturando pedido com e sem colagem, mesmo fora da ordem da fila", () => {
+  // Fila: três só de colagem e depois um sem colagem. Em ordem, o dia pararia em 900 m de corte (colagem cheia).
+  const pedidos = [pedido(1, 300, "2026-11-01", "Sem pintura", "TR40", true), pedido(1, 300, "2026-11-02", "Sem pintura", "TR40", true), pedido(1, 400, "2026-11-03", "Sem pintura", "TR40", true), pedido(1, 500, "2026-11-04")];
+  const r = encherDias(pedidos, DIAS.slice(0, 1), CAP);
+  assert.equal(r.dias[0].setores.colagem.m2, 1000);
+  assert.equal(r.dias[0].setores.corte.m2, 1500);
 });
 
-test("colagem limita o dia; o que não cabe em nenhum dia volta para a carteira; pedido menor aproveita a folga", () => {
-  const pedidos = [pedido(1, 600, "2026-11-01", "Sem pintura", "TR40", true), pedido(1, 600, "2026-11-02", "Sem pintura", "TR40", true), pedido(1, 600, "2026-11-03", "Sem pintura", "TR40", true), pedido(1, 300, "2026-11-04")];
-  const r = distribuirNosDias(pedidos, ["2026-12-07", "2026-12-08"], CAP);
-  assert.deepEqual(r.dias.map((d) => d.setores.colagem.m2), [600, 600]);
-  assert.equal(r.naoCouberam.length, 1);
-  assert.equal(r.dias.reduce((t, d) => t + d.pedidos.length, 0), 3);
-  assert.ok(r.dias.every((d) => d.setores.corte.m2 <= 1500));
-  assert.ok(r.avisos.some((a) => a.includes("voltaram para a próxima semana")));
+test("nenhum dia passa da capacidade, nenhum pedido repete e nada que cabe fica de fora", () => {
+  const pedidos = Array.from({ length: 40 }, (_, k) => pedido(1 + (k % 4), 90 + ((k * 37) % 260), null, "Sem pintura", "TR40", k % 3 === 0));
+  const r = encherDias(pedidos, DIAS, CAP);
+  const programados = r.dias.flatMap((d) => d.pedidos);
+  assert.equal(new Set(programados).size, programados.length);
+  assert.ok(r.dias.every((d) => Object.values(d.setores).every((u) => u.m2 <= u.capacidade)));
+  assert.ok(r.dias.every((d) => d.setores.corte.ocupacao >= 98), r.dias.map((d) => d.setores.corte.ocupacao).join(" "));
+});
+
+test("o primeiro da fila entra no primeiro dia, mesmo atrapalhando o encaixe; o resultado não muda entre cálculos", () => {
+  const dificil = pedido(1, 800, "2026-10-01");
+  const pedidos = [dificil, pedido(1, 750, "2026-12-01"), pedido(1, 750, "2026-12-02")];
+  const r = encherDias(pedidos, DIAS.slice(0, 1), CAP);
+  assert.ok(r.dias[0].pedidos.includes(dificil));
+  assert.deepEqual(encherDias(pedidos, DIAS.slice(0, 1), CAP).dias, r.dias);
 });
 
 test("pedido maior que um dia é dividido em dias seguidos, sem passar a capacidade", () => {
   const grande = pedido(1, 2600, null);
-  const r = distribuirNosDias([pedido(1, 200, null), grande], ["2026-12-07", "2026-12-08", "2026-12-09"], CAP);
+  const r = encherDias([grande, pedido(1, 200, null)], DIAS, CAP);
   assert.ok(r.dias.every((d) => d.setores.corte.m2 <= 1500));
   const partes = r.dias.flatMap((d) => d.pedidos.filter((p) => p.parte));
   assert.deepEqual(partes.map((p) => `${p.parte.numero}/${p.parte.de}`), ["1/2", "2/2"]);
   assert.equal(partes[0].parte.pedido, grande);
   assert.equal(partes.reduce((t, p) => t + p.itens[0].metros, 0), 2600);
-  assert.equal(r.naoCouberam.length, 0);
+  assert.equal(r.dias.flatMap((d) => d.pedidos).length, 3);
   assert.ok(r.avisos.some((a) => a.includes("dividido em 2 dias")));
 });
 
-test("pedido dividido que não cabe inteiro na semana volta todo para a carteira", () => {
-  const grande = pedido(1, 2600, null);
-  const r = distribuirNosDias([grande], ["2026-12-07"], CAP);
-  assert.deepEqual(r.naoCouberam, [grande]);
+test("pedido dividido que não cabe inteiro na semana fica todo para a próxima", () => {
+  const r = encherDias([pedido(1, 2600, null)], DIAS.slice(0, 1), CAP);
   assert.equal(r.dias[0].pedidos.length, 0);
-});
-
-test("encaixa pedidos da reserva na folga dos dias, na região dele e com preferência", () => {
-  const r = distribuirNosDias([pedido(11, 1400, "2026-11-01"), pedido(1, 1000, "2026-11-05")], ["2026-12-07", "2026-12-08"], CAP);
-  const semRecebivel = pedido(1, 400, null);
-  const comRecebivel = { ...pedido(1, 400, null), aReceber: 500 };
-  const grande = pedido(1, 900, null);
-  const encaixados = encaixarNaFolga(r, [grande, semRecebivel, comRecebivel], { preferir: (p) => p.aReceber > 1 });
-  assert.deepEqual(encaixados.map((p) => p.codigo), [comRecebivel.codigo]); // preferido; depois disso não cabe mais nada
-  assert.equal(r.dias[1].setores.corte.m2, 1400); // foi para o dia da região Sorocaba
-  assert.ok(r.dias.every((d) => d.setores.corte.m2 <= 1500));
+  assert.ok(r.avisos.some((a) => a.includes("fica para a próxima")));
 });
 
 test("sequência do dia: perfil, depois cor do claro ao escuro", () => {
-  const r = distribuirNosDias([pedido(1, 10, null, "Preto"), pedido(1, 10, null, "Branco"), pedido(1, 10, null, "Sem pintura")], ["2026-12-07"], CAP);
+  const r = encherDias([pedido(1, 10, null, "Preto"), pedido(1, 10, null, "Branco"), pedido(1, 10, null, "Sem pintura")], DIAS.slice(0, 1), CAP);
   assert.deepEqual(r.dias[0].pedidos.map((p) => p.itens[0].cor), ["Sem pintura", "Branco", "Preto"]);
   assert.ok(ordemDaCor("Branco + Ceramica") > ordemDaCor("Branco"));
   assert.equal(ordemDaCor("Cor a definir"), 99);

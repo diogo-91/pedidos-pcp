@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agruparSemana, capacidadeDaSemana, cargaDosSetores, materiaisComMargem, montarSemana, nomeDaCor, perfilDoProduto, regiaoDaRota } from "../src/programacao-semanal.mjs";
+import { agruparSemana, capacidadeDaSemana, cargaDosSetores, materiaisComMargem, nomeDaCor, ordemDePrioridade, perfilDoProduto, regiaoDaRota, resumirSemana } from "../src/programacao-semanal.mjs";
 
 const params = { bobinaKgPorSemana: 1000, kgPorMetroDeChapa: 3.2, dataDeCorte: "2026-12-03", maximoAntigos: 0.3, minimoComRecebivel: 0.7, recebivelMinimo: 1 };
 let n = 0;
@@ -9,44 +9,36 @@ const pedido = (emissao, kg, aReceber = 100, extra = {}) => ({
   itens: [{ perfil: "TR25", cor: "Sem pintura", bobinaKg: kg, metros: kg / 3.2 }], ...extra,
 });
 
-test("respeita 30 t (aqui 1.000 kg) e no máximo 30% de pedidos antigos", () => {
+test("fila de produção: no máximo 30% de antigos enquanto houver novos", () => {
   const carteira = [...Array.from({ length: 20 }, () => pedido("2026-12-05", 50)), ...Array.from({ length: 10 }, () => pedido("2026-11-10", 50))];
-  const s = montarSemana(carteira, params);
-  assert.equal(s.resumo.bobinaKg, 1000);
-  assert.equal(s.resumo.pedidos, 20); // 14 novos + 6 antigos (6/20 = 30%)
-  assert.equal(s.resumo.novos, 14);
-  assert.equal(s.resumo.antigos, 6);
-  assert.equal(s.avisos.length, 0);
+  const ordem = ordemDePrioridade(carteira, params);
+  assert.equal(ordem.length, 30); // todos entram na fila; quem limita é a capacidade dos dias
+  const { resumo, avisos } = resumirSemana(ordem.slice(0, 20), params);
+  assert.equal(resumo.novos, 14);
+  assert.equal(resumo.antigos, 6);
+  assert.equal(avisos.length, 0);
 });
 
-test("sem novos suficientes, completa com antigos e avisa", () => {
+test("sem novos suficientes, a fila segue com antigos e a semana avisa", () => {
   const carteira = [pedido("2026-12-05", 100), ...Array.from({ length: 8 }, () => pedido("2026-11-10", 100))];
-  const s = montarSemana(carteira, params);
-  assert.equal(s.resumo.pedidos, 9);
-  assert.equal(s.resumo.novos, 1);
-  assert.ok(s.avisos.some((a) => a.includes("completada com antigos")));
+  const ordem = ordemDePrioridade(carteira, params);
+  assert.equal(ordem.length, 9);
+  assert.ok(resumirSemana(ordem, params).avisos.some((a) => a.includes("encher a capacidade")));
 });
 
-test("prefere pedidos com recebível para chegar a 70%", () => {
+test("fila prefere pedidos com recebível para chegar a 70%", () => {
   const carteira = [
     ...Array.from({ length: 6 }, () => pedido("2026-12-05", 50, 0)),
     ...Array.from({ length: 6 }, () => pedido("2026-12-06", 50, 500)),
   ];
-  const s = montarSemana(carteira, params);
-  assert.ok(s.resumo.comRecebivel / s.resumo.pedidos >= 0.7 - 1e-9 || s.avisos.length > 0);
-  assert.equal(s.resumo.comRecebivel, 6);
+  const ordem = ordemDePrioridade(carteira, params);
+  assert.ok(ordem.slice(0, 6).filter((p) => p.aReceber > 1).length >= 4);
 });
 
-test("pula pedido que não cabe e tenta o próximo", () => {
-  const carteira = [pedido("2026-12-04", 900), pedido("2026-12-05", 300), pedido("2026-12-06", 100)];
-  const s = montarSemana(carteira, params);
-  assert.deepEqual(s.pedidos.map((p) => p.bobinaKg), [900, 100]);
-});
-
-test("pedido sem bobina não entra; pedido maior que a semana gera aviso", () => {
-  const s = montarSemana([pedido("2026-12-05", 0), pedido("2026-12-05", 5000)], params);
-  assert.equal(s.resumo.pedidos, 0);
-  assert.ok(s.avisos.some((a) => a.includes("sozinho passa de 1 t")));
+test("pedido que não ocupa setor fica fora da fila; serviço de pintura (sem bobina) entra", () => {
+  const servico = pedido("2026-12-05", 0, 100, { itens: [{ perfil: "Outros perfis", cor: "Branco", bobinaKg: 0, metros: 40 }] });
+  const semProducao = pedido("2026-12-05", 0, 100, { itens: [] });
+  assert.deepEqual(ordemDePrioridade([semProducao, servico], params), [servico]);
 });
 
 test("auxiliares: perfil, cor, região e agrupamento", () => {
@@ -92,17 +84,6 @@ test("carga dos setores: corte só telha, pintura com tinta (inclui serviço), c
   ] });
   assert.deepEqual(c, { corte: 230, corteForro: 30, pintura: 150, colagem: 130, expedicao: 280, logistica: 280 });
   assert.deepEqual(capacidadeDaSemana(4), { corte: 6000, corteForro: 1200, pintura: 4000, colagem: 4000, expedicao: 6000, logistica: 7000 });
-});
-
-test("a capacidade da semana por setor limita a seleção antes da bobina e avisa", () => {
-  const comCola = (kg) => pedido("2026-12-05", kg, 100, { itens: [{ perfil: "TR40", cor: "Sem pintura", bobinaKg: kg, metros: kg / 6.4, colaTubos: 1 }] });
-  const carteira = Array.from({ length: 10 }, () => comCola(64)); // 10 m de colagem cada
-  const limites = { corte: 1000, pintura: 1000, colagem: 50, expedicao: 1000, logistica: 1000 };
-  const s = montarSemana(carteira, { ...params, capacidadeDaSemana: limites });
-  assert.equal(s.resumo.pedidos, 5);
-  assert.equal(s.resumo.setores.colagem.m2, 50);
-  assert.equal(s.resumo.setores.colagem.ocupacao, 100);
-  assert.ok(s.avisos.some((a) => a.includes("Colagem") && a.includes("limitou")));
 });
 
 test("material com 10% de segurança", () => {

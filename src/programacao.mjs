@@ -8,10 +8,10 @@ import { fileURLToPath } from "node:url";
 import { config } from "./config.mjs";
 import { rotaDaCidade } from "./rotas.mjs";
 import { CONFIG_PADRAO, lerConfig } from "./programacao-config.mjs";
-import { dividirPedido, distribuirNosDias, encaixarNaFolga, estimarRota, PARAMETROS_LOGISTICA } from "./programacao-diaria.mjs";
+import { dividirPedido, encherDias, estimarRota, PARAMETROS_LOGISTICA } from "./programacao-diaria.mjs";
 import {
-  agruparSemana, capacidadeDaSemana, materiaisComMargem, materiaisDaSemana, montarSemana, nomeDaCor, NOMES_DOS_SETORES, perfilDoProduto,
-  regiaoDaRota, resumirSemana, usoDosSetores, PARAMETROS_SEMANA,
+  agruparSemana, capacidadeDaSemana, materiaisComMargem, materiaisDaSemana, nomeDaCor, NOMES_DOS_SETORES, ordemDePrioridade,
+  perfilDoProduto, regiaoDaRota, resumirSemana, usoDosSetores, PARAMETROS_SEMANA,
 } from "./programacao-semanal.mjs";
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -235,28 +235,13 @@ export function programarSemanas(carteiraInicial, semanas, ctx = contextoDaProgr
   const resultado = [];
   for (const info of semanas) {
     const paramsSemana = { ...ctx.semana, capacidadeDaSemana: capacidadeDaSemana(info.dias.length, ctx.capacidade) };
-    const semana = montarSemana(carteira, paramsSemana);
-    const diario = distribuirNosDias(semana.pedidos, info.dias, ctx.capacidade);
-    const foraDosDias = new Set(diario.naoCouberam);
-    const programados = semana.pedidos.filter((p) => !foraDosDias.has(p));
-    // Folga que sobrou nos dias: encaixa os próximos da fila (novos primeiro), dentro da bobina da semana, sem baixar do
-    // mínimo com recebível (abaixo disso, só entra quem tem recebível).
-    const temRecebivel = (p) => p.aReceber > ctx.semana.recebivelMinimo;
-    let kgSemana = programados.reduce((t, p) => t + p.bobinaKg, 0);
-    const reserva = [...semana.sobra.novos, ...semana.sobra.antigos].filter((p) => !foraDosDias.has(p));
-    const encaixados = encaixarNaFolga(diario, reserva, {
-      podeEntrar: (p) => kgSemana + p.bobinaKg <= ctx.semana.bobinaKgPorSemana &&
-        (temRecebivel(p) || programados.filter(temRecebivel).length / (programados.length + 1) >= ctx.semana.minimoComRecebivel - 1e-9),
-      preferir: (p) => temRecebivel(p) && programados.filter(temRecebivel).length / Math.max(1, programados.length) < ctx.semana.minimoComRecebivel,
-      aoEncaixar: (p) => {
-        programados.push(p);
-        kgSemana += p.bobinaKg;
-      },
-    });
+    const diario = encherDias(ordemDePrioridade(carteira, ctx.semana), info.dias, ctx.capacidade);
+    const programados = [...new Set(diario.dias.flatMap((d) => d.pedidos.map((p) => p.parte?.pedido ?? p)))];
     const { resumo, avisos } = resumirSemana(programados, paramsSemana);
+    const toneladas = (kg) => (kg / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
     resultado.push(montarSemanaPronta(info, diario.dias.map((d) => montarDia(d.dia, d.pedidos, ctx)), programados, resumo, [
-      ...avisos, ...semana.avisos.filter((a) => a.includes("sozinho passa de")), ...diario.avisos,
-      ...(encaixados.length ? [`${encaixados.length} pedido(s) da fila encaixados na folga dos dias: ${encaixados.map((p) => p.codigo).join(", ")}.`] : []),
+      ...(resumo.bobinaKg > ctx.semana.bobinaKgPorSemana ? [`A semana pede ${toneladas(resumo.bobinaKg)} t de bobina, acima das ${toneladas(ctx.semana.bobinaKgPorSemana)} t de referência: confira o estoque.`] : []),
+      ...avisos, ...diario.avisos,
     ], ctx));
     const usados = new Set(programados.map((p) => p.numero));
     carteira = carteira.filter((p) => !usados.has(p.numero));

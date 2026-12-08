@@ -26,21 +26,26 @@
 - A primeira edição (ou o botão "Gravar semana") **grava** a semana no banco do serviço; o Nomus não é alterado.
 - Semana gravada **não é mais recalculada**. Os pedidos dela não entram em outra semana (e um pedido não pode estar em
   duas semanas gravadas que ainda não encerraram). "Voltar ao automático" apaga a gravação.
-- Na edição manual **vale a decisão do PCP**: passar da capacidade de um setor ou das 30 t é permitido, com aviso.
+- Na edição manual **vale a decisão do PCP**: passar da capacidade de um setor é permitido, com aviso.
 - Pedido tirado da semana volta para a fila e o agente pode colocá-lo numa semana ainda não gravada.
 - Pedido gravado que saiu da carteira (entregue, cancelado, baixado) continua na semana, marcado e com aviso.
 - **A receber por dia**: saldo dos pedidos no dia em que a carga sai; pedido dividido conta o saldo na última parte.
 
-## Limite da semana: 30 t de bobina
+## Regra principal: encher a capacidade de cada dia (definida pela GFERRO em 08/12/2026)
 
-- **30.000 kg de bobina por semana** = **9.375 m de chapa** (30.000 ÷ 3,2 kg/m).
+- **Todo dia, de toda semana, deve usar o máximo possível da capacidade produtiva. Não se deixa espaço** enquanto
+  houver pedido liberado que caiba. As outras regras (30/70, recebíveis, região) são preferências e não podem deixar
+  setor ocioso.
+
+## Bobina: 30 t por semana é referência, não limite
+
+- 30.000 kg de bobina por semana = 9.375 m de chapa (30.000 ÷ 3,2 kg/m). Passar disso **não segura a programação**:
+  a semana avisa para conferir o estoque.
 - O consumo de cada pedido é o calculado pelas fórmulas de `04` (sanduíche = 2 chapas por m²; simples, semi e forro = 1).
   Por isso 9.375 m de chapa **não** é 9.375 m² de telha: uma semana de sanduíche faz cerca de metade da metragem de
   telha de uma semana de simples.
-- Pedido entra **inteiro** (não se divide pedido entre semanas), salvo quando sozinho passa de 30 t — aí o PCP decide
-  a divisão.
-- Pedido sem consumo de bobina (revenda, forro PVC, acessório sem regra) não ocupa o limite e não entra na contagem
-  da programação de produção.
+- Pedido sem produção na fábrica (revenda, forro PVC, acessório sem regra) não entra na programação. Serviço de pintura
+  não consome bobina, mas ocupa pintura, expedição e logística e entra.
 
 ## Capacidade dos setores por dia (definida pela GFERRO em 07/12/2026)
 
@@ -53,16 +58,15 @@
 | Expedição | 1.500 m | tudo que sai produzido (telha e serviço de pintura) |
 | Logística | 1.750 m | tudo que sai produzido (carrega no dia útil seguinte) |
 
-- **Nenhum dia passa da capacidade de nenhum setor.** A semana pode programar até capacidade × dias úteis em cada
-  setor (semana de 5 dias: corte 7.500 m, corte/forro 1.500 m, colagem 5.000 m…; semana de 4 dias: corte 6.000 m,
-  corte/forro 1.200 m, colagem 4.000 m…).
-- A semana para no que vier primeiro: **30 t de bobina** ou **a capacidade de algum setor** (o gargalo). Com muito
-  forro, o gargalo é o **corte/forro**; com muito sanduíche, a **colagem**; em semana de 4 dias, o **corte**.
+- **Nenhum dia passa da capacidade de nenhum setor** na proposta automática.
+- Cada dia é montado com a **combinação** de pedidos que mais ocupa os setores: mistura, por exemplo, sanduíche (enche a
+  colagem) com telha simples (enche o resto do corte), mesmo que isso passe um pedido na frente de outro da fila.
+- O primeiro pedido da fila entra sempre no dia, para pedido difícil de encaixar não ficar para trás.
+- **Colagem (1.000 m) × corte (1.500 m)**: quando só restam telhas com colagem, o corte não passa de uns 67%. Só enche
+  com mais pedidos de telha simples liberados.
+- A logística (1.750 m) conta os mesmos metros da expedição (1.500 m), então não passa de uns 86%.
 - Pedido maior que a capacidade de um dia em algum setor é **dividido em dias seguidos** e cada parte carrega no dia
-  útil seguinte (entrega parcial). Se alguma parte não couber na semana, o pedido inteiro volta para a carteira.
-- Se, ao dividir nos dias, um pedido não couber em nenhum dia, ele **volta para a carteira** (entra na semana
-  seguinte). A folga que sobra nos dias é preenchida com os próximos pedidos da fila, dentro das 30 t e **sem baixar
-  de 70% com recebível**.
+  útil seguinte (entrega parcial). Se não houver dias seguidos livres na semana, o pedido inteiro fica para a próxima.
 
 ## Material com 10% de segurança
 
@@ -107,20 +111,16 @@ a lista de pedidos **agrupada** de três formas:
 
 ## Algoritmo (para o código e para o agente explicar)
 
-1. Carteira candidata: pedidos **Liberados**, nº ≥ 1.280, sem baixa local, com consumo de bobina > 0, ainda não
-   programados em outra semana. Pedido parcial entra só com o saldo.
-2. Separe em **novos** e **antigos**; ordene cada grupo como acima.
-3. Vá adicionando pedidos enquanto couber nos 30.000 kg **e** na capacidade da semana de cada setor:
-   - escolha **novo** se houver e se adicionar um antigo passaria de 30% de antigos; senão, antigo;
-   - se adicionar um pedido **sem** recebível passaria de 30% sem recebível e houver no grupo um que tenha, pegue
-     o próximo que tenha recebível;
-   - pedido que não cabe no que resta de bobina é pulado (tenta o próximo).
-4. Acabaram os novos → completa com antigos (regra acima).
-5. Divida nos dias: regiões mais urgentes primeiro e cada região junta; o pedido vai para o primeiro dia em que cabe
-   em todos os setores; o que não couber volta para a carteira; a folga dos dias recebe os próximos da fila.
-6. Gere os agrupamentos, o resumo, o uso dos setores e o material do dia com 10%, com os alertas (proporções fora da
-   regra, setor gargalo, pedidos que voltaram, pedido maior que a semana ou que o dia).
-7. A programação é **proposta**: o PCP confere, edita se precisar e grava a semana.
+1. Carteira candidata: pedidos **Liberados**, nº ≥ 1.280, sem baixa local, que ocupam algum setor, ainda não programados
+   em outra semana. Pedido parcial entra só com o saldo.
+2. Monte a **fila de prioridade**: separe em novos e antigos, ordene cada grupo como acima e intercale mantendo no
+   máximo 30% de antigos e pelo menos 70% com recebível enquanto houver pedidos dos dois tipos.
+3. Pedido maior que um dia, quando chega a vez dele, é dividido em dias seguidos.
+4. Para cada dia, escolha a combinação de pedidos da fila que **mais ocupa os setores** sem passar de nenhum. Entre
+   combinações parecidas, prefira quem está antes na fila e as entregas em até duas regiões.
+5. Gere os agrupamentos, o resumo, o uso dos setores e o material do dia com 10%, com os alertas (bobina acima da
+   referência, proporções fora da regra, pedido dividido).
+6. A programação é **proposta**: o PCP confere, edita se precisar e grava a semana.
 
 ## Parâmetros
 

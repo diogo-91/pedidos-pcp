@@ -1,5 +1,5 @@
-// Programação diária: divide a semana nos dias por rota/região (cada dia produz a carga de uma ou duas regiões; produz
-// hoje, carrega no dia útil seguinte) e estima a rota de entrega de cada carga. Funções puras, nada é gravado.
+// Programação diária: enche cada dia até o máximo da capacidade dos setores (produz hoje, carrega no dia útil seguinte)
+// e estima a rota de entrega de cada carga. Funções puras, nada é gravado.
 import { CAPACIDADE_DIARIA, cargaDosSetores, NOMES_DOS_SETORES, regiaoDaRota, usoDosSetores } from "./programacao-semanal.mjs";
 
 /** Material de cada dia com 10% a mais por segurança (perda, refugo, retrabalho). */
@@ -42,77 +42,151 @@ export function ordemDaCor(cor) {
 const corPrincipal = (p) => [...p.itens].filter((i) => i.bobinaKg > 0).sort((a, b) => b.bobinaKg - a.bobinaKg)[0]?.cor ?? "Sem pintura";
 const perfilPrincipal = (p) => [...p.itens].filter((i) => i.bobinaKg > 0).sort((a, b) => b.bobinaKg - a.bobinaKg)[0]?.perfil ?? "Outros perfis";
 
-/**
- * Distribui os pedidos da semana nos dias respeitando a capacidade diária de cada setor (corte, pintura, colagem,
- * expedição, logística). Regiões mais urgentes (prazo mais antigo) primeiro; dentro da região, por rota e cidade, para a
- * região sair junta. Um pedido vai para o primeiro dia (a partir do dia atual) em que cabe em todos os setores; se não
- * couber em nenhum dia seguinte, tenta um dia anterior com folga; se não couber em nenhum, volta para a carteira
- * (`naoCouberam`). Pedido maior que a capacidade de um dia é dividido em partes iguais (o menor número de dias que
- * cabe), uma por dia, com `parte: { numero, de, pedido }` (cada parte carrega no dia seguinte); se alguma parte não couber, o pedido inteiro volta para a
- * carteira. Dentro do dia, a sequência de produção é por perfil e cor (claro → escuro).
- */
-export function distribuirNosDias(pedidos, dias, capacidade = CAPACIDADE_DIARIA) {
-  const regiao = (p) => regiaoDaRota(p.rotaNumero);
-  const urgencia = new Map();
-  const peso = new Map();
-  for (const p of pedidos) {
-    const r = regiao(p);
-    const prazo = p.prazo ?? "9999-12-31";
-    if (!urgencia.has(r) || prazo < urgencia.get(r)) urgencia.set(r, prazo);
-    peso.set(r, (peso.get(r) ?? 0) + p.bobinaKg);
-  }
-  const ordemRegioes = [...urgencia.keys()].sort((a, b) => urgencia.get(a).localeCompare(urgencia.get(b)) || peso.get(b) - peso.get(a));
-  const fila = [...pedidos].sort((a, b) =>
-    ordemRegioes.indexOf(regiao(a)) - ordemRegioes.indexOf(regiao(b)) ||
-    (a.rotaNumero ?? 99) - (b.rotaNumero ?? 99) ||
-    String(a.cidade).localeCompare(String(b.cidade), "pt-BR") ||
-    (a.prazo ?? "9999").localeCompare(b.prazo ?? "9999"),
-  );
+// Pesos da escolha do dia. A nota é a soma das ocupações dos setores (cada setor cheio vale 1), mais um pouco por juntar
+// as entregas em duas regiões, menos um pouco por passar na frente de quem está antes na fila.
+const PESO_DA_FILA = 0.6;
+const PESO_DA_REGIAO = 0.15;
+const OBRIGATORIOS = 1; // o primeiro da fila entra sempre (pedido difícil de encaixar não fica para trás)
+const TENTATIVAS = 120;
 
+/** Números pseudoaleatórios com semente: a mesma carteira gera sempre a mesma programação. */
+function sorteio(semente) {
+  let a = semente >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Escolhe os pedidos de um dia entre os candidatos (na ordem da fila): a combinação que mais ocupa os setores sem
+ * passar de nenhum. `uso` é o que o dia já tem.
+ */
+function escolherDia(candidatos, uso, capacidade, semente) {
   const setores = Object.keys(capacidade);
-  const resultado = dias.map((dia) => ({ dia, pedidos: [], uso: Object.fromEntries(setores.map((s) => [s, 0])) }));
-  const naoCouberam = [];
-  const avisos = [];
-  const cabeNoDia = (d, c) => setores.every((s) => resultado[d].uso[s] + c[s] <= capacidade[s] + 1e-9);
-  // Pedido maior que um dia vira partes (uma por dia), na mesma posição da fila.
-  const filaComPartes = fila.flatMap((p) => {
+  const itens = candidatos.map((p, posicao) => {
     const c = cargaDosSetores(p);
-    const partes = Math.ceil(Math.max(...setores.map((s) => (capacidade[s] ? c[s] / capacidade[s] : 0))) - 1e-9);
-    if (partes <= 1) return [p];
-    return Array.from({ length: partes }, (_, k) => dividirPedido(p, k + 1, partes));
+    return { p, posicao: posicao / candidatos.length, carga: setores.map((s) => c[s]), regiao: regiaoDaRota(p.rotaNumero) };
   });
-  let atual = 0;
-  for (const p of filaComPartes) {
+  const limite = setores.map((s) => capacidade[s] + 1e-9);
+  const inicial = setores.map((s) => uso[s]);
+  const cabe = (usado, x) => x.carga.every((m, k) => usado[k] + m <= limite[k]);
+  const somar = (usado, x, sinal = 1) => x.carga.forEach((m, k) => { usado[k] += sinal * m; });
+
+  const fixos = [];
+  const base = [...inicial];
+  for (const x of itens) {
+    if (fixos.length >= OBRIGATORIOS) break;
+    if (!cabe(base, x)) continue;
+    fixos.push(x);
+    somar(base, x);
+  }
+  const livres = itens.filter((x) => !fixos.includes(x));
+
+  const completar = (escolhidos, usado, ordem) => {
+    const dentro = new Set(escolhidos);
+    for (const x of ordem) {
+      if (!dentro.has(x) && cabe(usado, x)) {
+        escolhidos.push(x);
+        somar(usado, x);
+      }
+    }
+    return escolhidos;
+  };
+  // Todas as parcelas crescem ao incluir um pedido que cabe: deixar espaço vazio nunca melhora a nota.
+  const maior = Math.max(...limite);
+  const nota = (escolhidos) => {
+    const usado = [...inicial];
+    const regioes = new Map();
+    let fila = 0;
+    for (const x of [...fixos, ...escolhidos]) {
+      somar(usado, x);
+      const m = Math.max(...x.carga);
+      fila += x.posicao * m;
+      regioes.set(x.regiao, (regioes.get(x.regiao) ?? 0) + m);
+    }
+    const ocupacao = usado.reduce((t, m, k) => t + (capacidade[setores[k]] ? m / capacidade[setores[k]] : 0), 0);
+    const duas = [...regioes.values()].sort((a, b) => b - a).slice(0, 2).reduce((t, m) => t + m, 0);
+    return ocupacao + (PESO_DA_REGIAO * duas - PESO_DA_FILA * fila) / maior;
+  };
+
+  const aleatorio = sorteio(semente);
+  let melhor = completar([], [...base], livres);
+  let melhorNota = nota(melhor);
+  for (let t = 0; t < TENTATIVAS; t++) {
+    const ruido = 0.1 + (t % 6) * 0.3;
+    const ordem = livres.map((x) => [x.posicao + aleatorio() * ruido, x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    const tentativa = completar([], [...base], ordem);
+    const n = nota(tentativa);
+    if (n > melhorNota) [melhor, melhorNota] = [tentativa, n];
+  }
+  // Troca fina: tira um pedido de cada vez e completa o buraco com outros, enquanto melhorar.
+  for (let volta = 0, mudou = true; mudou && volta < 4; volta++) {
+    mudou = false;
+    for (const fora of [...melhor]) {
+      if (!melhor.includes(fora)) continue;
+      const resto = melhor.filter((x) => x !== fora);
+      const usado = [...base];
+      for (const x of resto) somar(usado, x);
+      const tentativa = completar(resto, usado, livres.filter((x) => x !== fora));
+      const n = nota(tentativa);
+      if (n > melhorNota + 1e-9) [melhor, melhorNota, mudou] = [tentativa, n, true];
+    }
+  }
+  return [...fixos, ...melhor].map((x) => x.p);
+}
+
+/**
+ * Enche os dias até o máximo da capacidade de cada setor com os pedidos da `fila` (já na ordem de prioridade). Nenhum
+ * dia passa da capacidade. Pedido maior que um dia, quando chega a vez dele, é dividido em partes iguais em dias
+ * seguidos, com `parte: { numero, de, pedido }`. Dentro do dia, a sequência de produção é por perfil e cor.
+ */
+export function encherDias(fila, dias, capacidade = CAPACIDADE_DIARIA) {
+  const setores = Object.keys(capacidade);
+  const resultado = dias.map((dia) => ({ dia, pedidos: [] }));
+  const uso = dias.map(() => Object.fromEntries(setores.map((s) => [s, 0])));
+  const colocar = (d, p) => {
+    resultado[d].pedidos.push(p);
     const c = cargaDosSetores(p);
-    let alvo = -1;
-    // a parte seguinte de um pedido dividido vai para um dia depois da anterior
-    const inicio = p.parte && p.parte.numero > 1 ? resultado.findIndex((r) => r.pedidos.some((x) => x.parte?.pedido === p.parte.pedido)) + 1 : atual;
-    for (let d = Math.max(inicio, 0); d < resultado.length && alvo < 0; d++) if (cabeNoDia(d, c)) alvo = d;
-    if (!p.parte) for (let d = 0; d < atual && alvo < 0; d++) if (cabeNoDia(d, c)) alvo = d;
-    if (alvo < 0) {
-      if (!p.parte) naoCouberam.push(p);
-      else if (!naoCouberam.includes(p.parte.pedido)) naoCouberam.push(p.parte.pedido);
+    for (const s of setores) uso[d][s] += c[s];
+  };
+  const avisos = [];
+  const usados = new Set();
+  const metros = (v) => Math.round(v).toLocaleString("pt-BR");
+
+  // Pedidos maiores que um dia, só os que a fila alcança nesta semana.
+  let antes = 0;
+  for (const p of fila) {
+    const c = cargaDosSetores(p);
+    const vezes = setores.map((s) => (capacidade[s] ? c[s] / capacidade[s] : 0));
+    const partes = Math.ceil(Math.max(...vezes) - 1e-9);
+    if (antes >= dias.length) break;
+    antes += Math.max(...vezes);
+    if (partes <= 1) continue;
+    usados.add(p); // não entra inteiro em nenhum dia
+    const parte = Array.from({ length: partes }, (_, k) => dividirPedido(p, k + 1, partes));
+    const cabeEm = (d, x) => setores.every((s) => uso[d][s] + cargaDosSetores(x)[s] <= capacidade[s] + 1e-9);
+    const inicio = resultado.findIndex((_, d) => d + partes <= dias.length && parte.every((x, k) => cabeEm(d + k, x)));
+    if (inicio < 0) {
+      avisos.push(`${p.codigo} passa a capacidade de um dia e não coube em dias seguidos desta semana: fica para a próxima.`);
       continue;
     }
-    if (alvo > atual) atual = alvo;
-    resultado[alvo].pedidos.push(p);
-    for (const s of setores) resultado[alvo].uso[s] += c[s];
+    parte.forEach((x, k) => colocar(inicio + k, x));
+    const apertado = setores[vezes.indexOf(Math.max(...vezes))];
+    avisos.push(`${p.codigo} passa a capacidade de um dia (${NOMES_DOS_SETORES[apertado] ?? apertado}: ${metros(c[apertado])} de ${metros(capacidade[apertado])} m): dividido em ${partes} dias (${dias.slice(inicio, inicio + partes).map((x) => x.slice(8, 10) + "/" + x.slice(5, 7)).join(", ")}); cada parte carrega no dia útil seguinte (entrega parcial).`);
   }
-  // Pedido dividido com alguma parte fora: sai inteiro (não se programa meio pedido sem querer).
-  for (const r of resultado) r.pedidos = r.pedidos.filter((p) => !(p.parte && naoCouberam.includes(p.parte.pedido)));
-  for (const p of fila) {
-    const partes = resultado.flatMap((r) => r.pedidos.filter((x) => x.parte?.pedido === p).map((x) => r.dia));
-    if (!partes.length) continue;
-    const c = cargaDosSetores(p);
-    const apertado = setores.reduce((a, b) => (c[b] / capacidade[b] > c[a] / capacidade[a] ? b : a));
-    const metros = (v) => Math.round(v).toLocaleString("pt-BR");
-    avisos.push(`${p.codigo} passa a capacidade de um dia (${NOMES_DOS_SETORES[apertado] ?? apertado}: ${metros(c[apertado])} de ${metros(capacidade[apertado])} m): dividido em ${partes.length} dias (${partes.map((d) => d.slice(8, 10) + "/" + d.slice(5, 7)).join(", ")}); cada parte carrega no dia útil seguinte (entrega parcial).`);
-  }
-  if (naoCouberam.length) {
-    avisos.push(`${naoCouberam.length} pedido(s) não couberam na capacidade dos dias e voltaram para a próxima semana: ${naoCouberam.map((p) => p.codigo).join(", ")}.`);
-  }
+
+  resultado.forEach((r, d) => {
+    const candidatos = fila.filter((p) => !usados.has(p) && Object.entries(cargaDosSetores(p)).every(([s, m]) => !(s in capacidade) || m <= capacidade[s] + 1e-9));
+    for (const p of escolherDia(candidatos, uso[d], capacidade, Number(r.dia.replaceAll("-", "")))) {
+      usados.add(p);
+      colocar(d, p);
+    }
+  });
   for (const r of resultado) fecharDia(r, capacidade);
-  return { capacidade, dias: resultado, naoCouberam, avisos };
+  return { capacidade, dias: resultado, avisos };
 }
 
 /** Uma parte (k de n) de um pedido: bobina, metros, EPS, cola e tinta divididos por n. */
@@ -136,48 +210,8 @@ export function dividirPedido(p, k, n) {
 function fecharDia(r, capacidade) {
   r.bobinaKg = Math.round(r.pedidos.reduce((t, p) => t + p.bobinaKg, 0) * 10) / 10;
   r.setores = usoDosSetores(r.pedidos, capacidade);
-  delete r.uso;
   r.regioes = [...new Set(r.pedidos.map((p) => regiaoDaRota(p.rotaNumero)))];
   r.pedidos.sort((a, b) => perfilPrincipal(a).localeCompare(perfilPrincipal(b)) || ordemDaCor(corPrincipal(a)) - ordemDaCor(corPrincipal(b)) || a.numero - b.numero);
-}
-
-/**
- * Aproveita a folga dos dias: tenta encaixar pedidos da `reserva` (já na ordem de prioridade) onde ainda há capacidade
- * em todos os setores. `podeEntrar(p)` aplica as regras da semana (bobina, proporções); `preferir(p)`, quando devolve
- * true para algum pedido que cabe, faz esse ser escolhido antes (ex.: com recebível quando a semana está abaixo de 70%).
- * `aoEncaixar(p)` é chamado a cada pedido encaixado (para quem chama atualizar os totais que as regras usam).
- * O pedido vai de preferência para um dia que já tem a região dele. Altera `diario` e devolve os pedidos encaixados.
- */
-export function encaixarNaFolga(diario, reserva, { podeEntrar = () => true, preferir = null, aoEncaixar = () => {} } = {}) {
-  const { capacidade, dias } = diario;
-  const setores = Object.keys(capacidade);
-  const uso = dias.map((d) => {
-    const u = Object.fromEntries(setores.map((s) => [s, 0]));
-    for (const p of d.pedidos) for (const [s, m] of Object.entries(cargaDosSetores(p))) if (s in u) u[s] += m;
-    return u;
-  });
-  const carga = new Map(reserva.map((p) => [p, cargaDosSetores(p)]));
-  const cabe = (d, p) => setores.every((s) => uso[d][s] + carga.get(p)[s] <= capacidade[s] + 1e-9);
-  const diaPara = (p) => {
-    const livres = dias.map((_, d) => d).filter((d) => cabe(d, p));
-    const regiao = regiaoDaRota(p.rotaNumero);
-    return livres.find((d) => dias[d].pedidos.some((x) => regiaoDaRota(x.rotaNumero) === regiao)) ?? livres[0] ?? -1;
-  };
-  const restantes = [...reserva];
-  const encaixados = [];
-  for (;;) {
-    const candidatos = restantes.filter((p) => podeEntrar(p) && diaPara(p) >= 0);
-    if (!candidatos.length) break;
-    const p = (preferir && candidatos.find(preferir)) ?? candidatos[0];
-    const d = diaPara(p);
-    dias[d].pedidos.push(p);
-    for (const s of setores) uso[d][s] += carga.get(p)[s];
-    restantes.splice(restantes.indexOf(p), 1);
-    encaixados.push(p);
-    aoEncaixar(p);
-  }
-  for (const r of dias) fecharDia(r, capacidade);
-  return encaixados;
 }
 
 /** Distância em linha reta (km) entre dois pontos. */
