@@ -248,6 +248,14 @@ CREATE TABLE IF NOT EXISTS programacao_semana (
   salvo_por  TEXT NOT NULL DEFAULT ''
 );
 
+-- Corte e pintura adiantados já mandados fazer em cada dia (para não voltarem à lista no dia seguinte).
+CREATE TABLE IF NOT EXISTS programacao_adiantado (
+  dia    TEXT NOT NULL,
+  etapa  TEXT NOT NULL,                 -- 'corte', 'corteForro' ou 'pintura'
+  chaves TEXT NOT NULL,                 -- JSON ["numero", "numero/parte", ...]
+  PRIMARY KEY (dia, etapa)
+);
+
 -- Regras da programação alteradas na tela (capacidades, 30 t, percentuais, diesel...). Sem linha = padrões do código.
 CREATE TABLE IF NOT EXISTS programacao_config (
   id         INTEGER PRIMARY KEY CHECK (id = 1),

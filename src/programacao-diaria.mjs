@@ -214,6 +214,68 @@ function fecharDia(r, capacidade) {
   r.pedidos.sort((a, b) => perfilPrincipal(a).localeCompare(perfilPrincipal(b)) || ordemDaCor(corPrincipal(a)) - ordemDaCor(corPrincipal(b)) || a.numero - b.numero);
 }
 
+/**
+ * Corte, corte/forro e pintura não precisam andar junto com a colagem: o setor com folga faz o serviço dos próximos
+ * dias (processo: corte → pintura → colagem → expedição). `dias` em ordem de data: { dia, corte (data do corte),
+ * entradas: [{ chave, carga }] }, onde cada entrada é um pedido (ou parte) da produção daquele dia.
+ *
+ * Primeiro entra o que é do próprio dia e ainda não foi feito; depois, o dos dias seguintes que cabe, na ordem. Só se
+ * pinta o que já foi cortado em dia anterior. Dia que já passou não recebe adiantamento. `registrado`
+ * ({ corte: { data: [chave] }, corteForro: {...}, pintura: {...} }) é o que já foi mandado fazer em dias anteriores ou hoje: não volta para
+ * a lista, e a lista de hoje não muda ao longo do dia.
+ *
+ * Devolve, para cada dia, { corte, corteForro, pintura } com { uso, adiantados: [entrada com `producao`], feitosAntes: Map(chave →
+ * data) }, e em `hoje` o que registrar.
+ */
+export function adiantarEtapas(dias, capacidade, { hoje, registrado = {} }) {
+  const ETAPAS = {
+    // A telha e a chapa forro são cortadas em separado. No corte, puxa primeiro o que ainda vai ser pintado.
+    corte: { setor: "corte", quando: (d) => d.corte, liberada: () => true, primeiro: (e) => e.carga.pintura > 0 },
+    corteForro: { setor: "corteForro", quando: (d) => d.corte, liberada: () => true },
+    // Serviço de pintura não passa pelo corte; telha só vai para a pintura depois de cortada.
+    pintura: { setor: "pintura", quando: (d) => d.dia, liberada: (e, data, feito) => !(e.carga.corte > 0) || (feito.corte.get(e.chave) ?? "9999") < data },
+  };
+  const feito = { corte: new Map(), corteForro: new Map(), pintura: new Map() }; // chave → data em que é feito
+  for (const etapa of Object.keys(ETAPAS)) {
+    for (const [data, chaves] of Object.entries(registrado[etapa] ?? {})) {
+      if (data < hoje) for (const c of chaves) feito[etapa].set(c, data);
+    }
+  }
+  const deHoje = { corte: null, corteForro: null, pintura: null };
+  const resultado = dias.map(() => ({}));
+
+  dias.forEach((dia, i) => {
+    for (const [etapa, { setor, quando, liberada, primeiro = () => false }] of Object.entries(ETAPAS)) {
+      const data = quando(dia);
+      let uso = 0;
+      const feitosAntes = new Map();
+      const adiantados = [];
+      for (const e of dia.entradas.filter((e) => e.carga[setor] > 0)) {
+        const antes = feito[etapa].get(e.chave);
+        if (antes && antes < data) feitosAntes.set(e.chave, antes);
+        else {
+          uso += e.carga[setor];
+          feito[etapa].set(e.chave, data);
+        }
+      }
+      if (data >= hoje) {
+        const congelada = data === hoje && registrado[etapa]?.[hoje] ? new Set(registrado[etapa][hoje]) : null;
+        const proximos = dias.slice(i + 1).flatMap((depois) => depois.entradas.map((e) => ({ e, producao: depois.dia })));
+        for (const { e, producao } of [...proximos.filter((x) => primeiro(x.e)), ...proximos.filter((x) => !primeiro(x.e))]) {
+          if (!(e.carga[setor] > 0) || feito[etapa].has(e.chave) || (congelada && !congelada.has(e.chave))) continue;
+          if (!liberada(e, data, feito) || uso + e.carga[setor] > capacidade[setor] + 1e-9) continue;
+          uso += e.carga[setor];
+          feito[etapa].set(e.chave, data);
+          adiantados.push({ ...e, producao });
+        }
+        if (data === hoje) deHoje[etapa] = adiantados.map((e) => e.chave);
+      }
+      resultado[i][etapa] = { uso, adiantados, feitosAntes };
+    }
+  });
+  return { dias: resultado, hoje: deHoje };
+}
+
 /** Distância em linha reta (km) entre dois pontos. */
 export function distanciaKm(a, b) {
   const rad = (g) => (g * Math.PI) / 180;

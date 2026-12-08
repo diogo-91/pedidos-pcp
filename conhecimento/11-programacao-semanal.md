@@ -68,6 +68,18 @@
 - Pedido maior que a capacidade de um dia em algum setor é **dividido em dias seguidos** e cada parte carrega no dia
   útil seguinte (entrega parcial). Se não houver dias seguidos livres na semana, o pedido inteiro fica para a próxima.
 
+## Corte e pintura adiantam os próximos dias (definido pela GFERRO em 08/12/2026)
+
+- Processo: corte → (pintura) → colagem → expedição. **O corte não precisa andar junto com a colagem.**
+- Em cada dia, primeiro se faz o que é da produção do dia e ainda não foi feito; a folga recebe o serviço dos dias
+  seguintes: **corte da telha**, **corte da chapa forro** (separado) e **pintura**.
+- Só se pinta telha cortada em dia anterior. No corte adiantado, o que ainda vai ser pintado vem primeiro.
+- A lista de produção de cada dia (colagem e expedição) não muda; o pedido aparece marcado com o dia em que foi cortado
+  ou pintado. A **bobina do corte adiantado precisa estar disponível antes**.
+- A lista adiantada de hoje é guardada na primeira vez que a programação é aberta e não volta nos dias seguintes.
+- Colagem, expedição e logística não adiantam: não se despacha o que não foi colado.
+- Adiantar não cria serviço: o corte termina a carteira antes e fica parado até liberar pedido novo.
+
 ## Material com 10% de segurança
 
 - O material de **cada dia** é calculado pelas fórmulas de `04` e recebe **10% a mais por segurança** (perda,
@@ -118,9 +130,10 @@ a lista de pedidos **agrupada** de três formas:
 3. Pedido maior que um dia, quando chega a vez dele, é dividido em dias seguidos.
 4. Para cada dia, escolha a combinação de pedidos da fila que **mais ocupa os setores** sem passar de nenhum. Entre
    combinações parecidas, prefira quem está antes na fila e as entregas em até duas regiões.
-5. Gere os agrupamentos, o resumo, o uso dos setores e o material do dia com 10%, com os alertas (bobina acima da
+5. Adiante corte, corte da chapa forro e pintura onde sobrar capacidade (regra acima).
+6. Gere os agrupamentos, o resumo, o uso dos setores e o material do dia com 10%, com os alertas (bobina acima da
    referência, proporções fora da regra, pedido dividido).
-6. A programação é **proposta**: o PCP confere, edita se precisar e grava a semana.
+7. A programação é **proposta**: o PCP confere, edita se precisar e grava a semana.
 
 ## Parâmetros
 

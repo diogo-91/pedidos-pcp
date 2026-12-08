@@ -17,7 +17,7 @@ import { criarAtualizador } from "./atualizador.mjs";
 import { criarAssistente, ErroAssistente } from "./assistente.mjs";
 import { criarConsulta } from "./consulta-ia.mjs";
 import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
-import { excluirSemana, gerarProgramacao, salvarSemana, transferirPedido } from "./programacao.mjs";
+import { excluirSemana, gerarProgramacao, registrarAdiantados, salvarSemana, transferirPedido } from "./programacao.mjs";
 import { restaurarConfig, salvarConfig } from "./programacao-config.mjs";
 
 const MINIMO = config.pedidoMinimo;
@@ -406,7 +406,12 @@ function programacaoDoMes(mes) {
   const sync = db.prepare("SELECT MAX(finalizado_em) AS m FROM sync_run WHERE status = 'ok'").get().m;
   const guardada = cacheProgramacao.get(mes);
   if (guardada && guardada.sync === sync && Date.now() - guardada.em < 10 * 60_000) return guardada.dado;
-  const dado = gerarProgramacao(db, { mes });
+  const { registroDeHoje, ...dado } = gerarProgramacao(db, { mes });
+  try {
+    registrarAdiantados(escrita(), registroDeHoje);
+  } catch (erro) {
+    console.error("[programacao] não registrou o adiantamento:", erro.message); // a tela não pode falhar por isso
+  }
   cacheProgramacao.set(mes, { sync, em: Date.now(), dado });
   return dado;
 }

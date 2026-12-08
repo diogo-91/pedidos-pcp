@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { distanciaKm, encherDias, estimarRota, ordemDaCor } from "../src/programacao-diaria.mjs";
+import { adiantarEtapas, distanciaKm, encherDias, estimarRota, ordemDaCor } from "../src/programacao-diaria.mjs";
 
 let n = 0;
 const pedido = (rota, metros, prazo, cor = "Sem pintura", perfil = "TR25", cola = false) => ({
@@ -72,4 +72,52 @@ test("rota estimada: vizinho mais próximo, volta à fábrica, entregas extras n
   assert.deepEqual(r.semCoordenada, ["X"]);
   assert.equal(r.diesel, Math.round((esperado / 4) * 6 * 100) / 100);
   assert.equal(r.pedagio, null);
+});
+
+const entrada = (chave, corte, pintura = 0, corteForro = 0) => ({ chave, carga: { corte, corteForro, pintura } });
+const semanaDeCorte = () => [
+  { dia: "2026-12-08", corte: "2026-12-07", entradas: [entrada("1", 1000, 400)] },
+  { dia: "2026-12-09", corte: "2026-12-08", entradas: [entrada("2", 800, 800), entrada("3", 400)] },
+  { dia: "2026-12-10", corte: "2026-12-09", entradas: [entrada("4", 900, 500), entrada("S", 0, 100)] },
+];
+const CAPACIDADE = { corte: 1500, corteForro: 300, pintura: 1000 };
+
+test("corte com folga adianta os próximos dias, sem passar a capacidade", () => {
+  const r = adiantarEtapas(semanaDeCorte(), CAPACIDADE, { hoje: "2026-12-07" });
+  assert.deepEqual(r.dias[0].corte.adiantados.map((e) => [e.chave, e.producao]), [["3", "2026-12-09"]]);
+  assert.equal(r.dias[0].corte.uso, 1400);
+  assert.equal(r.dias[1].corte.uso, 800); // só o 2: o 3 já foi cortado e o 4 não cabe junto
+  assert.equal(r.dias[1].corte.feitosAntes.get("3"), "2026-12-07");
+  assert.deepEqual(r.hoje.corte, ["3"]);
+});
+
+test("pintura só adianta o que já foi cortado; serviço de pintura não precisa de corte", () => {
+  const r = adiantarEtapas(semanaDeCorte(), CAPACIDADE, { hoje: "2026-12-07" });
+  // Em 08/12 o pedido 2 ainda não passaria (800 não cabe com os 400 do dia) e o 4 não foi cortado: entra o serviço.
+  assert.deepEqual(r.dias[0].pintura.adiantados.map((e) => e.chave), ["S"]);
+  assert.equal(r.dias[0].pintura.uso, 500);
+  assert.equal(r.dias[2].pintura.feitosAntes.get("S"), "2026-12-08");
+});
+
+test("dia que já passou não recebe adiantamento; o registrado continua valendo e a lista de hoje não muda", () => {
+  const passou = adiantarEtapas(semanaDeCorte(), CAPACIDADE, { hoje: "2026-12-08" });
+  assert.equal(passou.dias[0].corte.adiantados.length, 0);
+  const comRegistro = adiantarEtapas(semanaDeCorte(), CAPACIDADE, { hoje: "2026-12-08", registrado: { corte: { "2026-12-07": ["3"] } } });
+  assert.equal(comRegistro.dias[1].corte.feitosAntes.get("3"), "2026-12-07");
+  const congelada = adiantarEtapas(semanaDeCorte(), CAPACIDADE, { hoje: "2026-12-07", registrado: { corte: { "2026-12-07": [] } } });
+  assert.equal(congelada.dias[0].corte.adiantados.length, 0);
+});
+
+test("a chapa forro adianta sozinha mesmo com o corte da telha cheio; no corte, o que vai ser pintado vem antes", () => {
+  const r = adiantarEtapas([
+    { dia: "2026-12-08", corte: "2026-12-07", entradas: [entrada("1", 1500)] },
+    { dia: "2026-12-09", corte: "2026-12-08", entradas: [entrada("F", 200, 0, 200)] },
+  ], CAPACIDADE, { hoje: "2026-12-07" });
+  assert.deepEqual(r.dias[0].corteForro.adiantados.map((e) => e.chave), ["F"]);
+  assert.equal(r.dias[0].corte.adiantados.length, 0);
+  const p = adiantarEtapas([
+    { dia: "2026-12-08", corte: "2026-12-07", entradas: [entrada("1", 1000)] },
+    { dia: "2026-12-09", corte: "2026-12-08", entradas: [entrada("2", 500), entrada("3", 500, 500)] },
+  ], CAPACIDADE, { hoje: "2026-12-07" });
+  assert.deepEqual(p.dias[0].corte.adiantados.map((e) => e.chave), ["3"]);
 });

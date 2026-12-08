@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { abrirBanco } from "../src/db.mjs";
-import { excluirSemana, gerarProgramacao, salvarSemana, transferirPedido } from "../src/programacao.mjs";
+import { excluirSemana, gerarProgramacao, registrarAdiantados, salvarSemana, transferirPedido } from "../src/programacao.mjs";
 import { lerConfig, restaurarConfig, salvarConfig, validarConfig } from "../src/programacao-config.mjs";
 
 const AGORA = "2026-12-04T12:00:00Z";
@@ -54,7 +54,11 @@ test("mesmo pedido em dois dias vira partes iguais e o valor entra na última", 
   salvarSemana(db, db, { inicio: "2026-12-07", dias: { "2026-12-07": [1500], "2026-12-08": [1500] }, hoje: HOJE });
   const s = mes(db).semanas[0];
   assert.deepEqual(s.dias.map((d) => d.pedidos[0].parte), [{ numero: 1, de: 2 }, { numero: 2, de: 2 }]);
-  assert.deepEqual(s.dias.map((d) => d.setores.corte.m2), [100, 100]);
+  // o corte da 2ª parte cabe no primeiro dia de corte e é adiantado; a produção continua nos dois dias
+  assert.deepEqual(s.dias.map((d) => d.setores.corte.m2), [200, 0]);
+  assert.deepEqual(s.dias[0].adiantados.corte.map((a) => [a.numero, a.m, a.producao]), [[1500, 100, "2026-12-08"]]);
+  assert.equal(s.dias[1].pedidos[0].cortadoEm, "2026-12-05");
+  assert.equal(s.setores.corte.m2, 200);
   assert.deepEqual(s.dias.map((d) => d.aReceber), [0, 1000]);
   assert.equal(s.pedidos.length, 1);
 });
@@ -129,4 +133,15 @@ test("lista os destinos de transferência até 2 meses à frente", () => {
   assert.equal(destinos[0].inicio, "2026-12-07");
   assert.deepEqual(destinos[0].dias, ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]);
   assert.ok(destinos.some((d) => d.inicio.startsWith("2027-02")));
+});
+
+test("o corte adiantado de hoje é registrado e não volta para a lista no dia seguinte", () => {
+  const db = banco([[1500, 100, 1000, 0], [1501, 100, 300, 0]]);
+  salvarSemana(db, db, { inicio: "2026-12-07", dias: { "2026-12-08": [1500], "2026-12-10": [1501] }, hoje: HOJE });
+  const naSegunda = mes(db, "2026-12-07"); // segunda: corta para terça e adianta o de quinta
+  assert.deepEqual(naSegunda.registroDeHoje.corte, ["1501"]);
+  registrarAdiantados(db, naSegunda.registroDeHoje);
+  const naTerca = mes(db, "2026-12-08").semanas[0];
+  assert.equal(naTerca.dias[1].pedidos[0].cortadoEm, "2026-12-07");
+  assert.equal(naTerca.dias[1].setores.corte.m2, 0);
 });

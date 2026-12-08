@@ -8,9 +8,9 @@ import { fileURLToPath } from "node:url";
 import { config } from "./config.mjs";
 import { rotaDaCidade } from "./rotas.mjs";
 import { CONFIG_PADRAO, lerConfig } from "./programacao-config.mjs";
-import { dividirPedido, encherDias, estimarRota, PARAMETROS_LOGISTICA } from "./programacao-diaria.mjs";
+import { adiantarEtapas, dividirPedido, encherDias, estimarRota, PARAMETROS_LOGISTICA } from "./programacao-diaria.mjs";
 import {
-  agruparSemana, capacidadeDaSemana, materiaisComMargem, materiaisDaSemana, nomeDaCor, NOMES_DOS_SETORES, ordemDePrioridade,
+  agruparSemana, capacidadeDaSemana, cargaDosSetores, materiaisComMargem, materiaisDaSemana, nomeDaCor, NOMES_DOS_SETORES, ordemDePrioridade,
   perfilDoProduto, regiaoDaRota, resumirSemana, usoDosSetores, PARAMETROS_SEMANA,
 } from "./programacao-semanal.mjs";
 
@@ -210,6 +210,11 @@ function montarDia(dia, pedidosDoDia, ctx) {
       aReceber: Math.max(0, p.aReceber), aReceberNoDia: aReceberNoDia(p), foraDaCarteira: Boolean(p.foraDaCarteira),
       parte: p.parte ? { numero: p.parte.numero, de: p.parte.de } : null,
     })),
+    // Cada pedido (ou parte) do dia, para adiantar corte e pintura; sai antes de ir para a tela.
+    entradas: pedidosDoDia.map((p) => ({
+      chave: p.parte ? `${p.numero}/${p.parte.numero}` : String(p.numero), numero: p.numero, codigo: p.codigo, cliente: p.cliente,
+      bobinaKg: Math.round(p.bobinaKg * 10) / 10, parte: p.parte ? { numero: p.parte.numero, de: p.parte.de } : null, carga: cargaDosSetores(p),
+    })),
     // Pedido dividido em dias carrega parte a parte (o inteiro não caberia na logística de um dia).
     cargas: cargas(pedidosDoDia, ctx.logistica),
   };
@@ -388,6 +393,58 @@ export function transferirPedido(db, escrita, { numero, de, para, por = "", hoje
   }
 }
 
+const ETAPAS_ADIANTAVEIS = ["corte", "corteForro", "pintura"];
+
+/** O corte e a pintura adiantados já mandados fazer: { corte: { data: [chave] }, corteForro: {...}, pintura: {...} }. */
+function lerAdiantados(db) {
+  const registrado = { corte: {}, corteForro: {}, pintura: {} };
+  for (const l of db.prepare("SELECT dia, etapa, chaves FROM programacao_adiantado").all()) {
+    if (registrado[l.etapa]) registrado[l.etapa][l.dia] = JSON.parse(l.chaves);
+  }
+  return registrado;
+}
+
+/** Guarda a lista adiantada de hoje na primeira vez que ela é calculada (`registro` vem de gerarProgramacao). */
+export function registrarAdiantados(escrita, registro) {
+  const inserir = escrita.prepare("INSERT OR IGNORE INTO programacao_adiantado (dia, etapa, chaves) VALUES (?, ?, ?)");
+  for (const etapa of ETAPAS_ADIANTAVEIS) {
+    if (registro?.[etapa]?.length) inserir.run(registro.dia, etapa, JSON.stringify(registro[etapa]));
+  }
+}
+
+/** Aplica o corte e a pintura adiantados nas semanas (em ordem de data) e devolve o que registrar hoje. */
+function adiantarNasSemanas(semanas, ctx, hoje, registrado) {
+  const dias = semanas.flatMap((s) => s.dias).sort((a, b) => a.dia.localeCompare(b.dia));
+  const plano = adiantarEtapas(dias, ctx.capacidade, { hoje, registrado });
+  const metros = (v) => Math.round(v * 10) / 10;
+  const usar = (setor, m2, capacidade) => ({ ...setor, m2: metros(m2), ocupacao: capacidade ? Math.round((m2 / capacidade) * 1000) / 10 : 0 });
+  dias.forEach((d, i) => {
+    d.adiantados = {};
+    for (const etapa of ETAPAS_ADIANTAVEIS) {
+      const { uso, adiantados } = plano.dias[i][etapa];
+      d.setores[etapa] = usar(d.setores[etapa], uso, ctx.capacidade[etapa]);
+      d.adiantados[etapa] = adiantados.map((e) => ({
+        numero: e.numero, codigo: e.codigo, cliente: e.cliente, parte: e.parte, producao: e.producao, m: metros(e.carga[etapa]),
+        // a bobina é da telha: precisa estar disponível no dia deste corte
+        bobinaKg: etapa === "corte" ? e.bobinaKg : 0,
+      }));
+    }
+    d.entradas.forEach((e, k) => {
+      d.pedidos[k].cortadoEm = plano.dias[i].corte.feitosAntes.get(e.chave) ?? null;
+      d.pedidos[k].forroCortadoEm = plano.dias[i].corteForro.feitosAntes.get(e.chave) ?? null;
+      d.pedidos[k].pintadoEm = plano.dias[i].pintura.feitosAntes.get(e.chave) ?? null;
+    });
+  });
+  for (const d of dias) delete d.entradas;
+  for (const s of semanas) {
+    if (!s.setores) continue;
+    for (const setor of ETAPAS_ADIANTAVEIS) {
+      s.setores[setor] = usar(s.setores[setor], s.dias.reduce((t, d) => t + d.setores[setor].m2, 0), s.setores[setor].capacidade);
+    }
+  }
+  return { dia: hoje, ...plano.hoje };
+}
+
 /** Descarta o plano gravado: a semana volta a ser calculada pelo agente. */
 export function excluirSemana(escrita, inicio) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(inicio))) throw erroDeEntrada("Semana inválida.");
@@ -403,13 +460,13 @@ export function excluirSemana(escrita, inicio) {
 export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo() }) {
   const mesAtual = hoje.slice(0, 7);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes) || mes < mesAtual) throw erroDeEntrada("Mês inválido: escolha o mês atual ou um próximo.");
-  const mesesAte = [];
-  for (let m = mesAtual; m <= mes; m = proximoMes(m)) mesesAte.push(m);
-  if (mesesAte.length > 3) throw erroDeEntrada("A programação vai até 2 meses à frente.");
+  // Calcula sempre o horizonte todo: o corte de um mês pode adiantar serviço do mês seguinte.
+  const horizonte = [mesAtual, proximoMes(mesAtual), proximoMes(proximoMes(mesAtual))];
+  if (mes > horizonte.at(-1)) throw erroDeEntrada("A programação vai até 2 meses à frente.");
   const { config: regras, alteradoEm, alteradoPor } = lerConfig(db);
   const ctx = contextoDaProgramacao(regras);
   const planos = lerPlanos(db);
-  const todasDoPeriodo = mesesAte.flatMap((m) => semanasDoMes(m, ctx.feriados).map((s) => ({ ...s, mes: m })));
+  const todasDoPeriodo = horizonte.flatMap((m) => semanasDoMes(m, ctx.feriados).map((s) => ({ ...s, mes: m })));
   const naoEncerrou = (s) => (planos.has(s.inicio) ? ultimoDia(planos.get(s.inicio)) : s.dias.at(-1)) >= hoje;
   const emAndamento = (s) => diaDoCorte(s.dias[0], 1, ctx.feriados) <= hoje; // o corte do 1º dia é no sábado anterior
 
@@ -417,21 +474,26 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo() }) {
   const porNumero = new Map(carteira.map((p) => [p.numero, p]));
   const reservados = new Set([...planos.values()].filter((p) => ultimoDia(p) >= hoje).flatMap((p) => [...numerosDoPlano(p)]));
   const calculaveis = todasDoPeriodo.filter((s) => !planos.has(s.inicio) && naoEncerrou(s));
-  const { semanas: calculadas, sobra } = programarSemanas(carteira.filter((p) => !reservados.has(p.numero)), calculaveis, ctx);
+  const { semanas: calculadas } = programarSemanas(carteira.filter((p) => !reservados.has(p.numero)), calculaveis, ctx);
   const calculadaPorInicio = new Map(calculaveis.map((s, i) => [s.inicio, calculadas[i]]));
 
   // Pedidos de semana gravada que já encerrou e continuam abertos voltam para a fila: avisa quem reaparecer.
   const encerradas = [...planos].filter(([, p]) => ultimoDia(p) < hoje);
   const jaEstavam = (s) => s.pedidos.filter((p) => encerradas.some(([, plano]) => numerosDoPlano(plano).has(p.numero))).map((p) => p.codigo);
 
-  const doMes = todasDoPeriodo.filter((s) => s.mes === mes && (planos.has(s.inicio) || naoEncerrou(s))).map((s) => {
+  // Sobra do mês pedido: o que não entrou em nenhuma semana até ele.
+  const usadosAteOMes = new Set(calculaveis.flatMap((s, i) => (s.mes <= mes ? calculadas[i].pedidos.map((p) => p.numero) : [])));
+  const sobra = carteira.filter((p) => !reservados.has(p.numero) && !usadosAteOMes.has(p.numero));
+
+  const todas = todasDoPeriodo.filter((s) => planos.has(s.inicio) || naoEncerrou(s)).map((s) => {
     const plano = planos.get(s.inicio);
     if (plano) {
-      return { ...montarSemanaSalva(s, plano, porNumero, ctx), emAndamento: naoEncerrou(s) && emAndamento(s), salva: { em: plano.salvoEm, por: plano.salvoPor } };
+      return { mes: s.mes, ...montarSemanaSalva(s, plano, porNumero, ctx), emAndamento: naoEncerrou(s) && emAndamento(s), salva: { em: plano.salvoEm, por: plano.salvoPor } };
     }
     const semana = calculadaPorInicio.get(s.inicio);
     const repetidos = jaEstavam(semana);
     return {
+      mes: s.mes,
       ...semana,
       emAndamento: emAndamento(s),
       salva: null,
@@ -442,6 +504,8 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo() }) {
       ],
     };
   });
+  const registroDeHoje = adiantarNasSemanas(todas, ctx, hoje, lerAdiantados(db));
+  const doMes = todas.filter((s) => s.mes === mes).map(({ mes: _mes, ...s }) => s);
 
   // Onde cada pedido está hoje, para a lista de "incluir pedido".
   const onde = new Map();
@@ -454,6 +518,7 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo() }) {
   const comBobina = (lista) => lista.filter((p) => p.bobinaKg > 0);
   return {
     mes,
+    registroDeHoje,
     geradoEm: new Date().toISOString(),
     ultimaSync: db.prepare("SELECT MAX(finalizado_em) AS m FROM sync_run WHERE status = 'ok'").get().m,
     parametros: { ...ctx.semana, capacidadeDiaria: ctx.capacidade, margemDeMaterial: ctx.margem },
@@ -468,7 +533,7 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo() }) {
       sobraBobinaKg: Math.round(comBobina(sobra).reduce((t, p) => t + p.bobinaKg, 0)),
     },
     // Para onde dá para transferir um pedido: todas as semanas que ainda não encerraram, até 2 meses à frente.
-    destinos: [mesAtual, proximoMes(mesAtual), proximoMes(proximoMes(mesAtual))]
+    destinos: horizonte
       .flatMap((m) => semanasDoMes(m, ctx.feriados))
       .map((s) => {
         const plano = planos.get(s.inicio);
