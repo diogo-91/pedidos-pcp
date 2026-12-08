@@ -219,7 +219,9 @@ function fecharDia(r, capacidade) {
  * dias (processo: corte → pintura → colagem → expedição). `dias` em ordem de data: { dia, corte (data do corte),
  * entradas: [{ chave, carga }] }, onde cada entrada é um pedido (ou parte) da produção daquele dia.
  *
- * Primeiro entra o que é do próprio dia e ainda não foi feito; depois, o dos dias seguintes que cabe, na ordem. Só se
+ * Primeiro entra o que é do próprio dia e ainda não foi feito; depois, o dos dias seguintes que cabe, na ordem, desde que
+ * seja produzido na MESMA SEMANA em que o serviço é feito: nada fica no chão esperando a outra semana. Por isso a sexta
+ * (ou o sábado) corta só o que é da segunda, que é o corte do próprio dia. Só se
  * pinta o que já foi cortado em dia anterior. Dia que já passou não recebe adiantamento. `registrado`
  * ({ corte: { data: [chave] }, corteForro: {...}, pintura: {...} }) é tudo o que foi mandado fazer em cada data: o de
  * datas passadas não volta para a lista (mesmo que o pedido mude de dia), e a lista adiantada de hoje não muda.
@@ -228,6 +230,11 @@ function fecharDia(r, capacidade) {
  * data) }, e em `planejado` o que cada data a partir de hoje manda fazer, no formato de `registrado`.
  */
 export function adiantarEtapas(dias, capacidade, { hoje, registrado = {} }) {
+  const semanaDe = (data) => {
+    const d = new Date(`${data}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+    return d.toISOString().slice(0, 10); // a segunda-feira
+  };
   const ETAPAS = {
     // A telha e a chapa forro são cortadas em separado. No corte, puxa primeiro o que ainda vai ser pintado.
     corte: { setor: "corte", quando: (d) => d.corte, liberada: () => true, primeiro: (e) => e.carga.pintura > 0 },
@@ -262,9 +269,12 @@ export function adiantarEtapas(dias, capacidade, { hoje, registrado = {} }) {
       }
       if (data >= hoje) {
         const congelada = data === hoje && registrado[etapa]?.[hoje] ? new Set(registrado[etapa][hoje]) : null;
-        const proximos = dias.slice(i + 1).flatMap((depois) => depois.entradas.map((e) => ({ e, producao: depois.dia })));
+        // A lista de hoje que o setor já recebeu vale como está; as outras só adiantam dentro da semana.
+        const proximos = dias.slice(i + 1)
+          .flatMap((depois) => depois.entradas.map((e) => ({ e, producao: depois.dia })))
+          .filter(({ e, producao }) => (congelada ? congelada.has(e.chave) : semanaDe(producao) === semanaDe(data)));
         for (const { e, producao } of [...proximos.filter((x) => primeiro(x.e)), ...proximos.filter((x) => !primeiro(x.e))]) {
-          if (!(e.carga[setor] > 0) || quandoFoi(etapa, e.chave) || (congelada && !congelada.has(e.chave))) continue;
+          if (!(e.carga[setor] > 0) || quandoFoi(etapa, e.chave)) continue;
           if (!liberada(e, data, feito) || uso + e.carga[setor] > capacidade[setor] + 1e-9) continue;
           uso += e.carga[setor];
           feito[etapa].set(e.chave, data);

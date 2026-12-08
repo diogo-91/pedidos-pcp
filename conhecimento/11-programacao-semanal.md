@@ -74,6 +74,9 @@
 - Processo: corte → (pintura) → colagem → expedição. **O corte não precisa andar junto com a colagem.**
 - Em cada dia, primeiro se faz o que é da produção do dia e ainda não foi feito; a folga recebe o serviço dos dias
   seguintes: **corte da telha**, **corte da chapa forro** (separado) e **pintura**.
+- **Só se adianta dentro da mesma semana.** O que é cortado ou pintado numa semana é colado e expedido nela: não fica
+  produto no chão esperando a outra. A única passagem é o corte de sexta (ou do sábado 12/12) para a segunda, que leva
+  só o que é da segunda. Quando a semana não tem serviço para encher o setor, ele fica com folga.
 - Só se pinta telha cortada em dia anterior. No corte adiantado, o que ainda vai ser pintado vem primeiro.
 - A lista de produção de cada dia (colagem e expedição) não muda; o pedido aparece marcado com o dia em que foi cortado
   ou pintado. A **bobina do corte adiantado precisa estar disponível antes**.

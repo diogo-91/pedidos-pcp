@@ -108,6 +108,22 @@ test("dia que já passou não recebe adiantamento; o registrado continua valendo
   assert.equal(congelada.dias[0].corte.adiantados.length, 0);
 });
 
+test("só adianta o que é produzido na mesma semana: a sexta corta só o de segunda", () => {
+  const dias = [
+    { dia: "2026-12-18", corte: "2026-12-17", entradas: [entrada("qui", 100, 100)] },
+    { dia: "2026-12-21", corte: "2026-12-18", entradas: [entrada("seg", 100, 100)] },
+    { dia: "2026-12-22", corte: "2026-12-21", entradas: [entrada("ter", 100, 100)] },
+  ];
+  const r = adiantarEtapas(dias, CAPACIDADE, { hoje: "2026-12-17" });
+  assert.deepEqual(r.planejado.corte["2026-12-17"], ["qui"]); // quinta não puxa a semana que vem
+  assert.deepEqual(r.planejado.corte["2026-12-18"], ["seg"]); // sexta: só a segunda
+  assert.deepEqual(r.planejado.corte["2026-12-21"], ["ter"]);
+  assert.equal(r.dias.flatMap((d) => d.pintura.adiantados).length, 0);
+  // o que já estava na lista de hoje continua nela, para não sumir do controle do que foi cortado
+  const jaRecebida = adiantarEtapas(dias, CAPACIDADE, { hoje: "2026-12-17", registrado: { corte: { "2026-12-17": ["qui", "ter"] } } });
+  assert.deepEqual(jaRecebida.dias[0].corte.adiantados.map((e) => e.chave), ["ter"]);
+});
+
 test("a chapa forro adianta sozinha mesmo com o corte da telha cheio; no corte, o que vai ser pintado vem antes", () => {
   const r = adiantarEtapas([
     { dia: "2026-12-08", corte: "2026-12-07", entradas: [entrada("1", 1500)] },

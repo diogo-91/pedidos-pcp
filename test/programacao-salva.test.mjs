@@ -54,10 +54,10 @@ test("mesmo pedido em dois dias vira partes iguais e o valor entra na última", 
   salvarSemana(db, db, { inicio: "2026-12-07", dias: { "2026-12-07": [1500], "2026-12-08": [1500] }, hoje: HOJE });
   const s = mes(db).semanas[0];
   assert.deepEqual(s.dias.map((d) => d.pedidos[0].parte), [{ numero: 1, de: 2 }, { numero: 2, de: 2 }]);
-  // o corte da 2ª parte cabe no primeiro dia de corte e é adiantado; a produção continua nos dois dias
-  assert.deepEqual(s.dias.map((d) => d.setores.corte.m2), [200, 0]);
-  assert.deepEqual(s.dias[0].adiantados.corte.map((a) => [a.numero, a.m, a.producao]), [[1500, 100, "2026-12-08"]]);
-  assert.equal(s.dias[1].pedidos[0].cortadoEm, "2026-12-05");
+  // o corte do 1º dia é na semana anterior: leva só a 1ª parte, e a 2ª é cortada na segunda
+  assert.deepEqual(s.dias.map((d) => d.setores.corte.m2), [100, 100]);
+  assert.equal(s.dias[0].adiantados.corte.length, 0);
+  assert.equal(s.dias[1].pedidos[0].cortadoEm, null);
   assert.equal(s.setores.corte.m2, 200);
   assert.deepEqual(s.dias.map((d) => d.aReceber), [0, 1000]);
   assert.equal(s.pedidos.length, 1);
@@ -163,8 +163,8 @@ const comSabado = () => {
 
 test("o que foi para o corte de sábado não volta, mesmo que ninguém abra a tela no sábado", () => {
   const { ver } = comSabado();
-  ver("2026-12-11"); // sexta: a lista do sábado (1500 e o 1501 adiantado) já fica guardada
-  assert.deepEqual(aCortar(ver("2026-12-14"), "2026-12-14"), []);
+  ver("2026-12-11"); // sexta: a lista do sábado (só o 1500, de segunda) já fica guardada
+  assert.deepEqual(aCortar(ver("2026-12-14"), "2026-12-14"), [1501]);
 });
 
 test("pedido já cortado e depois movido de dia não é cortado de novo", () => {
@@ -173,7 +173,7 @@ test("pedido já cortado e depois movido de dia não é cortado de novo", () => 
   ver("2026-12-12");
   salvarSemana(db, db, { inicio: "2026-12-14", dias: { "2026-12-16": [1501], "2026-12-17": [1500] }, hoje: "2026-12-14" });
   const s = ver("2026-12-14");
-  assert.deepEqual(aCortar(s, "2026-12-14"), []);
+  assert.deepEqual(aCortar(s, "2026-12-14"), [1501]);
   assert.equal(s.dias.find((d) => d.dia === "2026-12-17").pedidos[0].cortadoEm, "2026-12-12");
 });
 
