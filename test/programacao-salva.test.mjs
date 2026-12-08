@@ -176,3 +176,13 @@ test("pedido já cortado e depois movido de dia não é cortado de novo", () => 
   assert.deepEqual(aCortar(s, "2026-12-14"), []);
   assert.equal(s.dias.find((d) => d.dia === "2026-12-17").pedidos[0].cortadoEm, "2026-12-12");
 });
+
+test("a sexta leva a lista de corte da segunda seguinte, mesmo de outro mês", () => {
+  const db = banco([[1500, 100, 10, 0]]);
+  salvarSemana(db, db, { inicio: "2027-01-04", dias: { "2027-01-04": [1500] }, hoje: HOJE });
+  const quinta = mes(db, "2026-12-31").semanas.at(-1).dias.at(-1); // 31/12 (01/01 é feriado)
+  assert.equal(quinta.dia, "2026-12-31");
+  assert.equal(quinta.corteNesteDia.para, "2027-01-04");
+  assert.deepEqual(quinta.corteNesteDia.linhas.corte.map((l) => [l.numero, l.m, l.producao]), [[1500, 100, "2027-01-04"]]);
+  assert.equal(quinta.corteNesteDia.setores.corte.m2, 100);
+});

@@ -73,15 +73,19 @@ const feriadosPerto = (dataIso, extras) => {
   return new Set([...feriadosDoAno(ano - 1, extras), ...feriadosDoAno(ano, extras), ...feriadosDoAno(ano + 1, extras)]);
 };
 
+/** Decisão da GFERRO em 08/12/2026: o sábado 12/12 é o último com corte; depois, a sexta corta o que é de segunda. */
+export const ULTIMO_SABADO_COM_CORTE = "2026-12-12";
+
 /**
- * Dia do corte da produção de `dataIso`: o corte é adiantado em 1 dia útil de corte (segunda a sábado, sem feriado).
- * Produção de segunda → corte no sábado; de terça → segunda; depois de feriado, volta mais um dia.
+ * Dia do corte da produção de `dataIso`: o corte é adiantado em 1 dia útil (segunda a sexta, sem feriado). Produção de
+ * segunda → corte na sexta; de terça → segunda; depois de feriado, volta mais um dia. Sábado só teve corte até
+ * ULTIMO_SABADO_COM_CORTE.
  */
 export function diaDoCorte(dataIso, diasAntes = 1, extras) {
   const feriados = feriadosPerto(dataIso, extras);
   let d = dataIso;
   for (let n = 0; n < diasAntes; n++) {
-    do d = somarDias(d, -1); while (diaDaSemana(d) === 0 || feriados.has(d));
+    do d = somarDias(d, -1); while (diaDaSemana(d) === 0 || feriados.has(d) || (diaDaSemana(d) === 6 && d > ULTIMO_SABADO_COM_CORTE));
   }
   return d;
 }
@@ -418,7 +422,7 @@ export function registrarAdiantados(escrita, registro) {
   gravar("REPLACE", registro?.proximas);
 }
 
-/** Do que foi planejado, o que gravar: a data de hoje e a próxima de cada etapa (o sábado já fica guardado na sexta). */
+/** Do que foi planejado, o que gravar: a data de hoje e a próxima de cada etapa (a lista do dia seguinte já fica guardada na véspera). */
 function registroDoPlano(planejado, hoje) {
   const registro = { deHoje: [], proximas: [] };
   for (const etapa of ETAPAS_ADIANTAVEIS) {
@@ -447,13 +451,29 @@ function adiantarNasSemanas(semanas, ctx, hoje, registrado) {
         bobinaKg: etapa === "corte" ? e.bobinaKg : 0,
       }));
     }
+    const linha = (e, setor, producao, adiantado) => ({
+      numero: e.numero, codigo: e.codigo, cliente: e.cliente, perfil: e.perfil, cor: e.cor, parte: e.parte, producao,
+      m: metros(e.carga[setor]), bobinaKg: setor === "corte" ? e.bobinaKg : 0, adiantado,
+    });
+    d.listaDeCorte = Object.fromEntries(["corte", "corteForro"].map((setor) => {
+      const { feitosAntes, adiantados } = plano.dias[i][setor];
+      const doDia = d.entradas.filter((e) => e.carga[setor] > 0 && !feitosAntes.has(e.chave));
+      return [setor, [...doDia.map((e) => linha(e, setor, d.dia, false)), ...adiantados.map((e) => linha(e, setor, e.producao, true))]];
+    }));
     d.entradas.forEach((e, k) => {
       d.pedidos[k].cortadoEm = plano.dias[i].corte.feitosAntes.get(e.chave) ?? null;
       d.pedidos[k].forroCortadoEm = plano.dias[i].corteForro.feitosAntes.get(e.chave) ?? null;
       d.pedidos[k].pintadoEm = plano.dias[i].pintura.feitosAntes.get(e.chave) ?? null;
     });
   });
-  for (const d of dias) delete d.entradas;
+  const cortadoNoDia = new Map(dias.map((d) => [d.corte, d]));
+  for (const d of dias) {
+    delete d.entradas;
+    const seguinte = cortadoNoDia.get(d.dia);
+    d.corteNesteDia = seguinte
+      ? { para: seguinte.dia, setores: { corte: seguinte.setores.corte, corteForro: seguinte.setores.corteForro }, linhas: seguinte.listaDeCorte }
+      : null;
+  }
   for (const s of semanas) {
     if (!s.setores) continue;
     for (const setor of ETAPAS_ADIANTAVEIS) {
@@ -486,7 +506,7 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo() }) {
   const planos = lerPlanos(db);
   const todasDoPeriodo = horizonte.flatMap((m) => semanasDoMes(m, ctx.feriados).map((s) => ({ ...s, mes: m })));
   const naoEncerrou = (s) => (planos.has(s.inicio) ? ultimoDia(planos.get(s.inicio)) : s.dias.at(-1)) >= hoje;
-  const emAndamento = (s) => diaDoCorte(s.dias[0], 1, ctx.feriados) <= hoje; // o corte do 1º dia é no sábado anterior
+  const emAndamento = (s) => diaDoCorte(s.dias[0], 1, ctx.feriados) <= hoje; // o corte do 1º dia é no dia útil anterior (sexta)
 
   const carteira = lerCarteira(db);
   const porNumero = new Map(carteira.map((p) => [p.numero, p]));

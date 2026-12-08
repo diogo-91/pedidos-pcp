@@ -10,9 +10,10 @@
 - **Dias úteis**: sem feriados (nacionais e os cadastrados em `PCP_FERIADOS`). Dezembro/2026: Semana 3 = 21 a 24/12
   (25/12 fora); Semana 4 = 28 a 31/12 (01/01 fora).
 - **Corte adiantado em 1 dia** (definido pela GFERRO em 04/12/2026): o que é produzido (pintura, colagem, expedição)
-  num dia é **cortado no dia útil de corte anterior**. O corte trabalha de **segunda a sábado** (sem domingo e sem
-  feriado): a produção de **segunda é cortada no sábado**; a de terça, na segunda; e assim por diante. Ex.: produção de
-  segunda 07/12 → corte sábado 05/12; produção de segunda 28/12 → corte sábado 26/12. A bobina do dia precisa estar
+  num dia é **cortado no dia útil de corte anterior**. O corte trabalha de **segunda a sexta** (sem feriado):
+  a produção de **segunda é cortada na sexta**; a de terça, na segunda; e assim por diante. O **sábado 12/12/2026 foi o
+  último com corte** (decisão de 08/12/2026). Ex.: produção de segunda 21/12 → corte sexta 18/12; produção de segunda
+  28/12 → corte quinta 24/12 (25/12 é feriado). A bobina do dia precisa estar
   disponível no dia do corte. As capacidades de corte (1.500 m) e de corte/forro (300 m) valem para cada dia de corte.
 - A semana em andamento (corte já começado) e **não gravada** é recalculada com a carteira de agora e aparece
   marcada; semana encerrada e não gravada não aparece.

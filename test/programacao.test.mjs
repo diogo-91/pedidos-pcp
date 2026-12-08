@@ -40,13 +40,13 @@ test("programação só para o mês atual ou próximos (até 2 meses)", () => {
   assert.deepEqual(meio.semanasOcultas, ["Semana 1 (07/12 a 11/12)"]);
 });
 
-test("corte adiantado em 1 dia: segunda corta no sábado, sem domingo nem feriado", () => {
-  assert.equal(diaDoCorte("2026-12-07"), "2026-12-05"); // segunda → sábado
+test("corte adiantado em 1 dia útil: o último sábado é 12/12, depois a sexta corta o de segunda", () => {
+  assert.equal(diaDoCorte("2026-12-07"), "2026-12-05"); // segunda → sábado (já passou)
   assert.equal(diaDoCorte("2026-12-08"), "2026-12-07"); // terça → segunda
-  assert.equal(diaDoCorte("2026-12-28"), "2026-12-26"); // segunda depois do Natal → sábado 26
-  assert.equal(diaDoCorte("2027-01-04"), "2027-01-02"); // segunda → sábado 02/01
-  assert.equal(diaDoCorte("2026-12-26"), "2026-12-24"); // sábado depois do Natal → pula o 25/12
-  assert.equal(diaDoCorte("2027-01-02"), "2026-12-31"); // pula o 01/01
+  assert.equal(diaDoCorte("2026-12-14"), "2026-12-12"); // o último sábado com corte
+  assert.equal(diaDoCorte("2026-12-21"), "2026-12-18"); // segunda → sexta
+  assert.equal(diaDoCorte("2026-12-28"), "2026-12-24"); // sexta é Natal → quinta
+  assert.equal(diaDoCorte("2027-01-04"), "2026-12-31"); // sexta é 01/01 → quinta
   // nenhum dia de produção nem de corte de dezembro cai em domingo ou feriado
   for (const s of semanasDoMes("2026-12")) {
     for (const d of s.dias) {
