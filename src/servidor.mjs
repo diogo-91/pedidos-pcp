@@ -404,7 +404,8 @@ function iniciarPergunta(mensagens) {
 // Programação proposta (calculada na hora, nada é gravado). Guardada por mês até a próxima sincronização ou 10 minutos.
 const cacheProgramacao = new Map();
 function programacaoDoMes(mes) {
-  const sync = db.prepare("SELECT MAX(finalizado_em) AS m FROM sync_run WHERE status = 'ok'").get().m;
+  // A chave inclui o cálculo de materiais: ele roda depois da sincronização, e sem isso a tela guardaria 10 minutos os números antigos.
+  const sync = `${db.prepare("SELECT MAX(finalizado_em) AS m FROM sync_run WHERE status = 'ok'").get().m}|${db.prepare("SELECT MAX(calculado_em) AS m FROM pedido_material").get().m}`;
   const guardada = cacheProgramacao.get(mes);
   if (guardada && guardada.sync === sync && Date.now() - guardada.em < 10 * 60_000) return guardada.dado;
   const { registro, ...dado } = gerarProgramacao(db, { mes });
