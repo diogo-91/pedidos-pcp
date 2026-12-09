@@ -118,3 +118,16 @@ test("consumo do pedido: por material e cor, com a mesma soma do material da sem
     "bobina:TR40": 32, "bobinaForro:Branco": 32, pir: 10, cola: 0.6, "tinta:Ceramica": 2, "bobina:TR25": 16, "forroPvc:Cumaru": 5, eps: 5,
   });
 });
+
+test("bobina comprada já pintada: linha própria no material, sem tinta, e a mesma chave no consumo do pedido", () => {
+  const itens = [
+    { perfil: "TR40", categoria: "SANDUICHE", metros: 100, bobinaKg: 640, epsM: 100, colaTubos: 4, produto: "TELHA SANDUICHE TR40", tintas: [], cor: "Sem pintura · bobina Verde bandeira", bobinaPronta: "Verde bandeira" },
+    { perfil: "TR40", categoria: "SANDUICHE", metros: 50, bobinaKg: 320, epsM: 50, colaTubos: 2, produto: "TELHA SANDUICHE TR40", tintas: [{ cor: "BRANCO", kg: 10 }], cor: "Branco" },
+  ];
+  const m = materiaisDaSemana([{ itens }]);
+  assert.equal(m.bobinaKg, 960);
+  assert.deepEqual(m.bobinaPorPerfil, [{ nome: "TR40 · bobina Verde bandeira", quantidade: 640 }, { nome: "TR40", quantidade: 320 }]);
+  assert.deepEqual(m.tintaPorCor, [{ nome: "Branco", quantidade: 10 }]);
+  assert.deepEqual(Object.keys(consumoDoPedido({ itens: [itens[0]] })).filter((k) => k.startsWith("bobina")), ["bobina:TR40 · bobina Verde bandeira"]);
+  assert.deepEqual(cargaDosSetores({ itens }).pintura, 50); // só o item pintado ocupa a pintura
+});

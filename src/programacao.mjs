@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { config } from "./config.mjs";
 import { PARAMETROS_PADRAO } from "./calculo.mjs";
 import { rotaDaCidade } from "./rotas.mjs";
+import { corDaBobinaPintada, corNaProgramacao } from "./bobina-pintada.mjs";
 import { CONFIG_PADRAO, lerConfig } from "./programacao-config.mjs";
 import { adiantarEtapas, dividirPedido, encaixar, encherDias, estimarRota, ordenarSequencia, PARAMETROS_LOGISTICA } from "./programacao-diaria.mjs";
 import {
@@ -142,11 +143,14 @@ export function lerCarteira(db) {
   }
   return pedidos.map((p) => {
     const rota = rotaDaCidade(p.municipio, p.uf);
+    // Bobina comprada já na cor: a cor sai como "Sem pintura · bobina ..." e a bobina vira uma linha própria do material.
+    const corPronta = corDaBobinaPintada(p.numero);
+    const itensDoPedido = (itensPorPedido.get(p.id) ?? []).map((i) => (corPronta && i.bobinaKg > 0 ? { ...i, cor: corNaProgramacao(corPronta), bobinaPronta: corPronta } : i));
     return {
       numero: p.numero, codigo: p.codigo, cliente: p.cliente ?? "", cidade: [p.municipio, p.uf].filter(Boolean).join("/"), municipio: p.municipio ?? "", uf: p.uf ?? "",
       dataEmissao: p.data_emissao, prazo: p.prazo ?? null, valorTotal: p.valor_total, recebido: p.recebido,
       aReceber: Math.round((p.valor_total - p.recebido) * 100) / 100,
-      bobinaKg: p.bobina_kg, rotaNumero: rota?.numero ?? null, rota: rota?.nome ?? "Sem rota", itens: itensPorPedido.get(p.id) ?? [],
+      bobinaKg: p.bobina_kg, rotaNumero: rota?.numero ?? null, rota: rota?.nome ?? "Sem rota", itens: itensDoPedido,
     };
   });
 }

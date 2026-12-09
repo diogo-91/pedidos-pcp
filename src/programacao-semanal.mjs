@@ -209,6 +209,9 @@ export function corDoForro(descricao) {
   return m ? nomeDaCor(m[1]) : "Cor do forro não informada";
 }
 
+/** Linha da bobina na lista de material: o perfil, ou "TR40 · bobina Verde bandeira" quando a bobina é comprada já pintada. */
+const nomeDaBobina = (i) => (i.bobinaPronta ? `${i.perfil} · bobina ${i.bobinaPronta}` : i.perfil);
+
 /**
  * Material para produzir os pedidos da semana. Cada item pode trazer: categoria, metros, bobinaKg, perfil, epsM,
  * colaTubos, tintas [{ cor, kg }], produto (descrição).
@@ -224,7 +227,7 @@ export function materiaisDaSemana(pedidos) {
   for (const p of pedidos) {
     for (const i of p.itens) {
       bobina += i.bobinaKg ?? 0;
-      somar(bobinaPorPerfil, i.perfil, i.bobinaKg);
+      somar(bobinaPorPerfil, nomeDaBobina(i), i.bobinaKg);
       if (i.bobinaForroKg > 0) somar(bobinaForroPorCor, corDoForro(i.produto), i.bobinaForroKg);
       if (i.categoria === "TELHA_PVC") {
         pvc += i.metros ?? 0;
@@ -266,7 +269,7 @@ export function consumoDoPedido(pedido) {
   const c = {};
   const somar = (chave, v) => { if (v > 0) c[chave] = Math.round(((c[chave] ?? 0) + v) * 1000) / 1000; };
   for (const i of pedido.itens ?? []) {
-    somar(`bobina:${i.perfil}`, i.bobinaKg);
+    somar(`bobina:${nomeDaBobina(i)}`, i.bobinaKg);
     somar(`bobinaForro:${corDoForro(i.produto)}`, i.bobinaForroKg);
     if (i.categoria === "TELHA_PVC") somar(`forroPvc:${corDoForro(i.produto)}`, i.metros);
     somar(nucleoDoProduto(i.produto) === "PIR" ? "pir" : "eps", i.epsM);

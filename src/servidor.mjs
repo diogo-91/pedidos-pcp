@@ -13,6 +13,7 @@ import { montarEndereco } from "./util.mjs";
 import { abrirBanco } from "./db.mjs";
 import { rotaDaCidade } from "./rotas.mjs";
 import { calcularItem, dividirTinta, PARAMETROS_PADRAO, totalDoPedido } from "./calculo.mjs";
+import { corDaBobinaPintada } from "./bobina-pintada.mjs";
 import { criarAtualizador } from "./atualizador.mjs";
 import { criarAssistente, ErroAssistente } from "./assistente.mjs";
 import { criarConsulta } from "./consulta-ia.mjs";
@@ -246,7 +247,7 @@ function detalhePedido(id) {
     const calculados = [];
     const cores = new Map();
     for (const i of semCalculo) {
-      const r = calcularItem({ descricao: i.produto, unidade: i.unidade, quantidade: i.quantidade, textos: `${i.info_adicional} ${i.observacoes}` }, params);
+      const r = calcularItem({ descricao: i.produto, unidade: i.unidade, quantidade: i.quantidade, textos: `${i.info_adicional} ${i.observacoes}`, bobinaPintada: corDaBobinaPintada(p.numero) !== null }, params);
       calculados.push(r);
       const partes = dividirTinta(r);
       for (const x of partes) cores.set(x.cor, (cores.get(x.cor) ?? 0) + x.kg);

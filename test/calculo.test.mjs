@@ -125,3 +125,19 @@ test("amadeirado não é tinta: no forro a cor da pintura vem do texto, não da 
   // a tinta da face externa continua sendo calculada
   assert.equal(calcularItem({ descricao: forro("AMADEIRADO CLARO"), quantidade: 10, unidade: "M2", textos: "" }).tinta_kg, 2);
 });
+
+test("bobina comprada já pintada: mesma bobina, EPS e cola, mas sem tinta, sem cor e sem pedir revisão", () => {
+  const item = { descricao: "TELHA SANDUICHE TR40 - 980mm - (GALVALUME) - DUAS FACES PINTADAS", quantidade: 25, unidade: "M2", textos: "pintura externa verde bandeira" };
+  const normal = calcularItem(item);
+  const pronta = calcularItem({ ...item, bobinaPintada: true });
+  assert.equal(normal.tinta_kg, 10);
+  assert.deepEqual(normal.cores, ["VERDE"]);
+  assert.equal(pronta.tinta_kg, 0);
+  assert.equal(pronta.faces, 0);
+  assert.deepEqual(pronta.cores, []);
+  assert.equal(pronta.situacao, "calculado");
+  assert.equal(pronta.bobina_kg, normal.bobina_kg);
+  assert.equal(pronta.eps_m, normal.eps_m);
+  assert.equal(pronta.cola_tubos, normal.cola_tubos);
+  assert.match(pronta.aviso, /sem tinta/);
+});

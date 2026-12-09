@@ -6,6 +6,7 @@ import { config } from "./config.mjs";
 import { abrirBanco, emTransacao } from "./db.mjs";
 import { calcularItem, PARAMETROS_PADRAO, totalDoPedido } from "./calculo.mjs";
 import { quantidadeRestante } from "./andamento-parcial.mjs";
+import { corDaBobinaPintada } from "./bobina-pintada.mjs";
 
 const db = abrirBanco(config.arquivoBanco);
 
@@ -37,7 +38,7 @@ emTransacao(db, () => {
   for (const it of itens) {
     const r = calcularItem(
       // Pedido parcialmente entregue (lançamento manual): calcula só o que falta produzir.
-      { descricao: it.descricao, unidade: it.unidade, quantidade: quantidadeRestante(it.pedido_numero, it.quantidade), textos: `${it.info_adicional} ${it.observacoes}` },
+      { descricao: it.descricao, unidade: it.unidade, quantidade: quantidadeRestante(it.pedido_numero, it.quantidade), textos: `${it.info_adicional} ${it.observacoes}`, bobinaPintada: corDaBobinaPintada(it.pedido_numero) !== null },
       params
     );
     insItem.run({

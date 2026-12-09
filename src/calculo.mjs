@@ -157,6 +157,9 @@ export function calcularItem(item, params = PARAMETROS_PADRAO) {
     faces = 0;
     avisos.push("Produto não informa pintura: assumido sem pintura.");
   }
+  // Bobina comprada já pintada (item.bobinaPintada): a telha é cortada da bobina colorida, sem tinta.
+  const jaPintada = Boolean(item.bobinaPintada) && faces > 0;
+  if (jaPintada) faces = 0;
   const chapas = { SIMPLES: params.chapas_simples, SEMI: params.chapas_semi, SANDUICHE: params.chapas_sanduiche, FORRO: params.chapas_forro, TELHA_PVC: params.chapas_forro }[categoria];
   const bobina = metros * chapas * params.bobina_kg_por_metro;
   const eps = categoria === "SIMPLES" ? 0 : metros;
@@ -173,11 +176,13 @@ export function calcularItem(item, params = PARAMETROS_PADRAO) {
     if (outras.length) cores = outras;
   }
   if (/PIR/.test(semAcento(item.descricao))) avisos.push("Produto com PIR: EPS calculado como nas demais, confirmar com o PCP.");
-  if (faces === 0 && /PINTURA\s+(EXTERNA|INTERNA)|COR\s*:/.test(semAcento(item.textos))) avisos.push("Texto do item cita pintura/cor, mas o produto é sem pintura.");
+  if (faces === 0 && !item.bobinaPintada && /PINTURA\s+(EXTERNA|INTERNA)|COR\s*:/.test(semAcento(item.textos))) avisos.push("Texto do item cita pintura/cor, mas o produto é sem pintura.");
+  const situacao = avisos.length ? "revisar" : "calculado";
+  if (jaPintada) avisos.push("Bobina comprada já pintada: sem tinta.");
 
   return {
     categoria,
-    situacao: avisos.length ? "revisar" : "calculado",
+    situacao,
     metros,
     faces,
     bobina_kg: arred(bobina),
