@@ -44,6 +44,7 @@ test("sem pedido esperando a IA nem é chamada", async () => {
   t.regenerar(); // monta a fila do zero
   await t.agente.rodar("teste");
   assert.equal(t.vezes(), 0);
+  assert.match(t.agente.estado().resultado, /Nada a encaixar/);
 });
 
 test("pedido novo espera o agente, vai para o dia que a IA escolheu e ninguém muda de lugar", async () => {
@@ -81,6 +82,7 @@ test("semana gravada e dia que já foi para o corte não recebem pedido", () => 
   t.regenerar();
   const { dias } = vagasEPendentes(t.db, t.fontes);
   assert.ok(![...dias.keys()].some((d) => d < "2026-12-14"));
+  assert.deepEqual(t.agente.estado().semanasGravadas, ["2026-12-07"]);
 });
 
 test("se a IA falha, a fila fixa encaixa como sempre", async () => {

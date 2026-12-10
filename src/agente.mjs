@@ -140,6 +140,7 @@ Ao terminar, responda em português com um resumo de no máximo 6 linhas para o 
 export function criarAgente({ db, escrita, assistente, fontes, regenerar }) {
   let rodando = false;
   let ultimaVerificacao = null;
+  let resultado = null; // o que a última varredura concluiu, em uma frase (para a tela não ficar muda)
 
   /** Marca os pendentes como avaliados e grava o dia dos encaixados (a fila fixa passa a mantê-los lá). */
   function gravarNaFila(pendentes, encaixes) {
@@ -174,16 +175,22 @@ export function criarAgente({ db, escrita, assistente, fontes, regenerar }) {
   async function rodar(motivo) {
     if (rodando) return false;
     rodando = true;
+    resultado = null;
     try {
       regenerar(); // coloca os pedidos novos na fila (reservados para o agente) antes de olhar
       ultimaVerificacao = new Date().toISOString();
-      if (!agenteLigado(db) || !assistente.estado().pronto) return true;
+      if (!agenteLigado(db)) { resultado = "O agente está desligado."; return true; }
+      if (!assistente.estado().pronto) { resultado = assistente.estado().motivo; return true; }
       const situacao = vagasEPendentes(db, fontes);
-      if (!situacao.pendentes.length) return true;
+      if (!situacao.pendentes.length) {
+        resultado = "Nada a encaixar: nenhum pedido está esperando vaga (todos os liberados já têm dia na programação).";
+        return true;
+      }
       const { entrada, ferramentas, encaixes, candidatos } = montarPedidoAoAgente(situacao);
       if (!candidatos) {
         gravarNaFila(situacao.pendentes, encaixes); // nada cabe em um dia só: a fila fixa cuida (ex.: dividir em dias)
         regenerar();
+        resultado = `${situacao.pendentes.length} pedido(s) esperando, mas nenhum cabe num dia só nos dias que o agente pode usar: seguem pela fila normal.`;
         return true;
       }
       try {
@@ -191,10 +198,12 @@ export function criarAgente({ db, escrita, assistente, fontes, regenerar }) {
         if (!agenteLigado(db)) return true; // desligado enquanto a IA pensava: não grava nada
         const feitos = gravarNaFila(situacao.pendentes, encaixes);
         anotar(motivo, { resumo: r.resposta, encaixes: feitos, uso: r.uso });
+        resultado = `Encaixei ${feitos.length} de ${situacao.pendentes.length} pedido(s) que esperavam. Veja o detalhe abaixo.`;
       } catch (erro) {
         console.error("[agente]", erro?.message ?? erro);
         gravarNaFila(situacao.pendentes, new Map()); // sem IA, a fila fixa encaixa como sempre
         anotar(motivo, { erro: String(erro?.message ?? erro).slice(0, 300) });
+        resultado = "A IA falhou; os pedidos entraram pela fila normal.";
       }
       regenerar();
       return true;
@@ -206,8 +215,12 @@ export function criarAgente({ db, escrita, assistente, fontes, regenerar }) {
   function estado() {
     const c = db.prepare("SELECT ligado, alterado_em, alterado_por FROM programacao_agente WHERE id = 1").get();
     const { pronto, motivo } = assistente.estado();
+    const hoje = fontes.hoje();
+    const semanasGravadas = [...fontes.planos()]
+      .filter(([, p]) => (Object.keys(p.dias).sort().at(-1) ?? "") >= hoje)
+      .map(([inicio]) => inicio).sort();
     return {
-      ligado: agenteLigado(db), alteradoEm: c?.alterado_em ?? null, alteradoPor: c?.alterado_por ?? "", pronto, motivo, rodando, ultimaVerificacao,
+      ligado: agenteLigado(db), alteradoEm: c?.alterado_em ?? null, alteradoPor: c?.alterado_por ?? "", pronto, motivo, rodando, ultimaVerificacao, resultado, semanasGravadas,
       rodadas: db.prepare("SELECT id, em, motivo, resumo, encaixes_json, erro FROM programacao_agente_log ORDER BY id DESC LIMIT 20").all()
         .map(({ encaixes_json, ...l }) => ({ ...l, encaixes: JSON.parse(encaixes_json || "[]") })),
     };
