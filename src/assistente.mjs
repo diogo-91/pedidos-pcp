@@ -3,6 +3,7 @@
 import { abrirBanco } from "./db.mjs";
 import { config } from "./config.mjs";
 import { criarFerramentas } from "./assistente-ferramentas.mjs";
+import { INSTRUCOES_PROGRAMACAO } from "./assistente-programacao.mjs";
 
 const MAX_RODADAS = 12; // idas e vindas com ferramentas por pergunta (na última a IA é obrigada a responder com o que já tem)
 const TEMPO_POR_CHAMADA_MS = 300_000; // raciocínio alto em pergunta complexa pode levar minutos
@@ -19,7 +20,7 @@ export class ErroAssistente extends Error {
 }
 
 function instrucoes(hoje) {
-  return `Você é o assistente do PCP e do financeiro da GFERRO, fábrica de telhas e forros metálicos. Responda em português do Brasil, de forma objetiva e prática. Hoje é ${hoje}.
+  return `Você é o assistente do PCP (produção e programação) e do financeiro da GFERRO, fábrica de telhas e forros metálicos. Responda em português do Brasil, de forma objetiva e prática. Hoje é ${hoje}.
 
 COMO TRABALHAR
 - Todos os dados vêm do banco de dados local da GFERRO (copiado do Nomus de hora em hora). Você consulta só esse banco, nunca o Nomus.
@@ -50,7 +51,9 @@ FIFO (primeiro que entra, primeiro que sai; em estoque, PEPS)
 DEFINIÇÕES
 - Carteira = pedidos com itens liberados no Nomus, a partir do pedido nº ${config.pedidoMinimo}, SEM os encerrados. "Aguardando liberação" é outra fila, ainda fora da carteira. "Encerrados" são pedidos já baixados por terem sido entregues ou cancelados (segundo a planilha de programação ou baixa manual): saem da carteira, mas podem ainda ter saldo a receber, que você encontra com grupo=encerrados.
 - Saldo a receber = parcelas ainda não pagas. Vencido = parcelas não pagas com vencimento anterior a hoje. Total recebido = o que já entrou nas parcelas. Entrada = primeira parcela do pedido.
-- Entrega = menor data de entrega entre os itens liberados. Metragem de telhas é a chapa trapézio (a sanduíche conta duas); bobina = metragem × 3,2 kg. Chapa forro (a de baixo da telha forro) vem à parte (chapa_forro_m).`;
+- Entrega = menor data de entrega entre os itens liberados. Metragem de telhas é a chapa trapézio (a sanduíche conta duas); bobina = metragem × 3,2 kg. Chapa forro (a de baixo da telha forro) vem à parte (chapa_forro_m).
+
+${INSTRUCOES_PROGRAMACAO}`;
 }
 
 export function criarAssistente({ dados }) {

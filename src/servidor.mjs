@@ -18,8 +18,8 @@ import { criarAtualizador } from "./atualizador.mjs";
 import { criarAssistente, ErroAssistente } from "./assistente.mjs";
 import { criarConsulta } from "./consulta-ia.mjs";
 import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
-import { excluirSemana, gerarProgramacao, registrarAdiantados, salvarSemana, transferirPedido } from "./programacao.mjs";
-import { restaurarConfig, salvarConfig } from "./programacao-config.mjs";
+import { contextoDaProgramacao, excluirSemana, gerarProgramacao, lerCarteira, lerPlanos, registrarAdiantados, salvarSemana, transferirPedido } from "./programacao.mjs";
+import { lerConfig, restaurarConfig, salvarConfig } from "./programacao-config.mjs";
 
 const MINIMO = config.pedidoMinimo;
 
@@ -59,6 +59,14 @@ const assistente = criarAssistente({
     materiaisPorPedido: () => materiaisPorPedido(),
     // Consulta livre (SELECT) numa cópia do banco local sem dados pessoais; nunca no Nomus (ver consulta-ia.mjs).
     consultarBanco: (sql) => consultarBanco(sql),
+    // A mesma programação da tela (consulta e simulação; o assistente não grava).
+    programacao: {
+      doMes: (mes) => programacaoDoMes(mes),
+      carteira: () => lerCarteira(db),
+      planos: () => lerPlanos(db),
+      contexto: () => contextoDaProgramacao(lerConfig(db).config),
+      hoje: () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }),
+    },
   },
 });
 let consultaPronta = null;

@@ -5,6 +5,7 @@
 import { config } from "./config.mjs";
 import { calcularExpressao, fifoDeEstoque } from "./calculadora.mjs";
 import { ESQUEMA_CONSULTA } from "./consulta-ia.mjs";
+import { ferramentasDaProgramacao } from "./assistente-programacao.mjs";
 
 const centavos = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const norm = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -491,6 +492,11 @@ export function criarFerramentas(dados) {
       executar: calcular,
     },
   );
+
+  // Programação de produção (agente de PCP): consulta e simulação, sem gravar.
+  if (dados.programacao) {
+    definicoes.push(...ferramentasDaProgramacao({ ...dados.programacao, listaAguardando: dados.listaAguardando, listaEncerrados: dados.listaEncerrados }));
+  }
 
   // Consulta livre ao banco local, para o que as ferramentas prontas não respondem.
   if (dados.consultarBanco) {
