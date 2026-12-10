@@ -27,6 +27,16 @@
 - Pedido de semana gravada que encerrou e continua aberto volta para a fila (com aviso); o PCP pode adiantá-lo à mão.
 - A fila é montada de novo quando mudam as regras (capacidades, dias sem produção ou proporções da semana).
 
+## Agente autônomo (definido pela GFERRO em 10/12/2026)
+
+- Depois de cada atualização do Nomus (e a cada 30 min), o agente de IA (Grok) escolhe em que dia entram os pedidos que
+  esperam vaga, pelo prazo, aproveitamento da capacidade, rota/cor e valor a receber.
+- Ele **só preenche vaga**: não muda quem já está programado, **não mexe em semana gravada**, não usa dia que já foi para
+  o corte e não passa da capacidade de nenhum setor. O código confere isso, não só a IA.
+- Pedido novo fica reservado para o agente por até **2 horas**; se ele não decidir (desligado, sem saldo na xAI, erro),
+  vale a fila fixa. Pedido que não cabe num dia só também segue a fila fixa (que divide em dias).
+- Liga e desliga na tela (Programação PCP > Agente IA), onde fica o histórico do que ele encaixou e por quê.
+
 ## Edição manual e semana gravada (07/12/2026)
 
 - O PCP pode editar qualquer semana à mão, direto na tabela do dia: mudar a ordem de produção, transferir o pedido,

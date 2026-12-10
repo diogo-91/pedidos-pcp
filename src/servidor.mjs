@@ -18,6 +18,7 @@ import { criarAtualizador } from "./atualizador.mjs";
 import { criarAssistente, ErroAssistente } from "./assistente.mjs";
 import { criarConsulta } from "./consulta-ia.mjs";
 import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
+import { agenteLigado, criarAgente, segurarParaOAgente } from "./agente.mjs";
 import { contextoDaProgramacao, excluirSemana, gerarProgramacao, lerCarteira, lerPlanos, registrarAdiantados, salvarSemana, transferirPedido } from "./programacao.mjs";
 import { lerConfig, restaurarConfig, salvarConfig } from "./programacao-config.mjs";
 
@@ -47,7 +48,7 @@ const PAGINA = path.join(config.raiz, "public", "index.html");
 abrirBanco(config.arquivoBanco).close(); // garante o esquema (tabelas novas, como baixa_pedido) antes das consultas
 const db = new DatabaseSync(config.arquivoBanco);
 db.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;");
-const atualizador = criarAtualizador({ db, config });
+const atualizador = criarAtualizador({ db, config, aoTerminar: () => agente.rodar("depois da atualização do Nomus") });
 // O assistente de IA só enxerga o que estas funções (somente leitura) devolvem, através das ferramentas de src/assistente-ferramentas.mjs.
 const assistente = criarAssistente({
   dados: {
@@ -65,12 +66,33 @@ const assistente = criarAssistente({
       carteira: () => lerCarteira(db),
       planos: () => lerPlanos(db),
       contexto: () => contextoDaProgramacao(lerConfig(db).config),
-      hoje: () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }),
+      hoje: () => hojeEmSaoPaulo(),
     },
   },
 });
 let consultaPronta = null;
 const consultarBanco = (sql) => (consultaPronta ??= criarConsulta({ arquivoBanco: config.arquivoBanco, todos, listaPedidos, listaAguardando }))(sql);
+
+// Agente autônomo de PCP: depois de cada atualização, escolhe o dia dos pedidos que esperam vaga (ver agente.mjs).
+const hojeEmSaoPaulo = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+const agente = criarAgente({
+  db,
+  escrita: () => escrita(),
+  assistente,
+  fontes: {
+    doMes: (mes) => programacaoDoMes(mes),
+    carteira: () => lerCarteira(db),
+    planos: () => lerPlanos(db),
+    contexto: () => contextoDaProgramacao(lerConfig(db).config),
+    hoje: hojeEmSaoPaulo,
+  },
+  regenerar: () => {
+    cacheProgramacao.clear();
+    guardarPlanoDeCorte(gerarProgramacao(db, { mes: hojeEmSaoPaulo().slice(0, 7), segurar: regraDeEspera() }).registro);
+  },
+});
+/** Com o agente ligado e a IA configurada, pedido novo espera por ele (no máximo 2 horas). */
+const regraDeEspera = () => (agenteLigado(db) && assistente.estado().pronto ? segurarParaOAgente() : undefined);
 
 // Conexão de escrita (só para as baixas); o resto do servidor usa a conexão somente leitura.
 let conexaoEscrita = null;
@@ -416,7 +438,7 @@ function programacaoDoMes(mes) {
   const sync = `${db.prepare("SELECT MAX(finalizado_em) AS m FROM sync_run WHERE status = 'ok'").get().m}|${db.prepare("SELECT MAX(calculado_em) AS m FROM pedido_material").get().m}`;
   const guardada = cacheProgramacao.get(mes);
   if (guardada && guardada.sync === sync && Date.now() - guardada.em < 10 * 60_000) return guardada.dado;
-  const { registro, ...dado } = gerarProgramacao(db, { mes });
+  const { registro, ...dado } = gerarProgramacao(db, { mes, segurar: regraDeEspera() });
   guardarPlanoDeCorte(registro);
   cacheProgramacao.set(mes, { sync, em: Date.now(), dado });
   return dado;
@@ -431,14 +453,9 @@ function guardarPlanoDeCorte(registro) {
   }
 }
 
-// O plano é guardado mesmo que ninguém abra a tela (no sábado, por exemplo).
+// O plano é guardado mesmo que ninguém abra a tela (no sábado, por exemplo); a mesma volta chama o agente.
 function guardarPlanoPeriodicamente() {
-  try {
-    const mes = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
-    guardarPlanoDeCorte(gerarProgramacao(db, { mes }).registro);
-  } catch (erro) {
-    console.error("[programacao] não calculou o plano de corte:", erro.message);
-  }
+  agente.rodar("verificação periódica").catch((erro) => console.error("[programacao] não calculou o plano de corte:", erro.message));
 }
 setTimeout(guardarPlanoPeriodicamente, 20_000).unref();
 setInterval(guardarPlanoPeriodicamente, 30 * 60_000).unref();
@@ -500,6 +517,24 @@ const servidor = http.createServer((req, res) => {
         });
       return;
     }
+    if (req.method === "POST" && url.pathname === "/api/programacao/agente") {
+      // Ligar, desligar ou rodar agora o agente autônomo. Mesma proteção das outras rotas de escrita.
+      const origem = req.headers.origin;
+      const mesmaOrigem = !origem || new URL(origem).host === req.headers.host;
+      if (req.headers["x-pedidos"] !== "1" || !mesmaOrigem) return enviarJson(res, 403, { erro: "Requisição não permitida." });
+      lerCorpoJson(req, 10_000)
+        .then((c) => {
+          if (c.acao === "ligar" || c.acao === "desligar") agente.ligar(c.acao === "ligar", c.por);
+          else if (c.acao === "rodar") agente.rodar(`pedido por ${String(c.por ?? "").slice(0, 80) || "alguém"}`).catch((erro) => console.error("[agente]", erro));
+          else throw new ErroAssistente("Ação inválida (use ligar, desligar ou rodar).", 400);
+          enviarJson(res, 200, agente.estado());
+        })
+        .catch((erro) => {
+          if (!(erro instanceof ErroAssistente)) console.error("[agente]", erro);
+          enviarJson(res, erro instanceof ErroAssistente ? erro.status : 500, { erro: erro instanceof ErroAssistente ? erro.message : "Falha no agente." });
+        });
+      return;
+    }
     if (req.method === "POST" && (url.pathname === "/api/programacao/semana" || url.pathname === "/api/programacao/regras")) {
       // Gravar/descartar uma semana da programação ou alterar as regras (só no banco local; o Nomus não é alterado).
       const origem = req.headers.origin;
@@ -514,7 +549,7 @@ const servidor = http.createServer((req, res) => {
           } else if (c.acao === "excluir") {
             excluirSemana(w, c.inicio);
           } else if (c.acao === "transferir") {
-            transferirPedido(db, w, { numero: c.numero, de: c.de, para: c.para, por: c.por });
+            transferirPedido(db, w, { numero: c.numero, de: c.de, para: c.para, por: c.por, segurar: regraDeEspera() });
           } else {
             salvarSemana(db, w, { inicio: c.inicio, dias: c.dias, por: c.por });
           }
@@ -557,6 +592,7 @@ const servidor = http.createServer((req, res) => {
     if (url.pathname === "/api/materiais/pedidos") return enviarJson(res, 200, { pedidos: materiaisPorPedido() });
     if (url.pathname === "/api/materiais/itens") return enviarJson(res, 200, materiaisPorItem());
     if (url.pathname === "/api/sync") return enviarJson(res, 200, infoSincronizacao());
+    if (url.pathname === "/api/programacao/agente") return enviarJson(res, 200, agente.estado());
     if (url.pathname === "/api/programacao") {
       try {
         return enviarJson(res, 200, programacaoDoMes(String(url.searchParams.get("mes") ?? "")));

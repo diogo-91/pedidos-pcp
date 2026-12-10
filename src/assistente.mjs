@@ -113,8 +113,8 @@ export function criarAssistente({ dados }) {
     }
   }
 
-  async function chamarGrok(mensagens, { semFerramentas = false, prazoFinal }) {
-    const corpo = { model: config.grokModelo, messages: mensagens, tools: ferramentas.paraApi(), tool_choice: semFerramentas ? "none" : "auto", temperature: 0.2 };
+  async function chamarGrok(mensagens, { semFerramentas = false, prazoFinal, conjunto = ferramentas }) {
+    const corpo = { model: config.grokModelo, messages: mensagens, tools: conjunto.paraApi(), tool_choice: semFerramentas ? "none" : "auto", temperature: 0.2 };
     if (config.grokEsforco) corpo.reasoning_effort = config.grokEsforco;
     const { r, texto } = await pedirAXai(corpo, prazoFinal);
     if (!r.ok) {
@@ -153,8 +153,20 @@ export function criarAssistente({ dados }) {
     if (!historico.length || historico.at(-1).role !== "user") throw new ErroAssistente("A última mensagem precisa ser sua pergunta.", 400);
     if (usadoHoje() >= config.assistenteLimiteDiario) throw new ErroAssistente(`Limite diário de ${config.assistenteLimiteDiario} perguntas atingido (controle de custo). Volta amanhã, ou aumente ASSISTENTE_LIMITE_DIARIO no .env.`, 429);
 
-    const pergunta = historico.at(-1).content;
-    const msgs = [{ role: "system", content: instrucoes(hoje()) }, ...historico];
+    return executarConversa({ sistema: instrucoes(hoje()), historico, rotulo: historico.at(-1).content, conjunto: ferramentas });
+  }
+
+  /** Tarefa sem pessoa conversando (agente autônomo): texto de sistema, um pedido e só as ferramentas dadas. */
+  async function agir({ sistema, pedido, ferramentas: conjunto, rotulo }) {
+    const p = prontidao();
+    if (!p.pronto) throw new ErroAssistente(p.motivo, 503);
+    if (usadoHoje() >= config.assistenteLimiteDiario) throw new ErroAssistente(`Limite diário de ${config.assistenteLimiteDiario} chamadas ao assistente atingido.`, 429);
+    return executarConversa({ sistema, historico: [{ role: "user", content: pedido }], rotulo, conjunto });
+  }
+
+  /** Idas e vindas com o Grok até ele responder sem pedir ferramenta. `rotulo` é o que fica no registro. */
+  async function executarConversa({ sistema, historico, rotulo, conjunto }) {
+    const msgs = [{ role: "system", content: sistema }, ...historico];
     const usadas = [];
     const uso = { entrada: 0, saida: 0, chamadas: 0 };
     try {
@@ -162,7 +174,7 @@ export function criarAssistente({ dados }) {
       for (let rodada = 0; rodada < MAX_RODADAS; rodada++) {
         const ultima = rodada === MAX_RODADAS - 1;
         if (ultima) msgs.push({ role: "system", content: "Limite de consultas atingido: responda agora com o que já foi consultado, dizendo o que ficou faltando." });
-        const resp = await chamarGrok(msgs, { semFerramentas: ultima, prazoFinal });
+        const resp = await chamarGrok(msgs, { semFerramentas: ultima, prazoFinal, conjunto });
         uso.chamadas++;
         uso.entrada += resp.usage?.prompt_tokens ?? 0;
         uso.saida += resp.usage?.completion_tokens ?? 0;
@@ -177,22 +189,22 @@ export function criarAssistente({ dados }) {
             } catch {
               args = {};
             }
-            const resultado = await ferramentas.executar(tc.function?.name, args);
+            const resultado = await conjunto.executar(tc.function?.name, args);
             usadas.push({ nome: tc.function?.name, argumentos: args, erro: resultado?.erro ?? null });
             msgs.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(resultado).slice(0, 60_000) });
           }
           continue;
         }
         const resposta = String(msg.content ?? "").trim() || "(sem resposta)";
-        registrar(pergunta, { resposta, ferramentas: usadas, uso });
+        registrar(rotulo, { resposta, ferramentas: usadas, uso });
         return { resposta, ferramentas: usadas, uso, restanteHoje: Math.max(0, config.assistenteLimiteDiario - usadoHoje()) };
       }
       throw new ErroAssistente("Fiz consultas demais sem concluir. Reformule a pergunta de forma mais específica.", 422);
     } catch (erro) {
-      registrar(pergunta, { erro: String(erro?.message ?? erro).slice(0, 300), ferramentas: usadas, uso });
+      registrar(rotulo, { erro: String(erro?.message ?? erro).slice(0, 300), ferramentas: usadas, uso });
       throw erro;
     }
   }
 
-  return { conversar, estado, ferramentas };
+  return { conversar, agir, estado, ferramentas };
 }

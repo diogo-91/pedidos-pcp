@@ -270,3 +270,20 @@ CREATE TABLE IF NOT EXISTS programacao_config (
   salvo_em   TEXT NOT NULL,
   salvo_por  TEXT NOT NULL DEFAULT ''
 );
+
+-- Agente autônomo de PCP: ligado/desligado (sem linha = ligado) e o que ele fez em cada rodada.
+CREATE TABLE IF NOT EXISTS programacao_agente (
+  id            INTEGER PRIMARY KEY CHECK (id = 1),
+  ligado        INTEGER NOT NULL DEFAULT 1,
+  alterado_em   TEXT NOT NULL,
+  alterado_por  TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS programacao_agente_log (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  em             TEXT NOT NULL,
+  motivo         TEXT NOT NULL,
+  resumo         TEXT,
+  encaixes_json  TEXT,
+  uso_json       TEXT,
+  erro           TEXT
+);

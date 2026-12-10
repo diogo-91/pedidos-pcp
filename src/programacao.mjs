@@ -295,7 +295,7 @@ const assinaturaDasRegras = (ctx) => JSON.stringify([ctx.capacidade, ctx.feriado
  * `fila` = { assinatura, itens: { numero: { posicao, dias } } } guardada da vez anterior (null = montar tudo).
  * `reservados` são os pedidos presos em semana gravada: guardam a posição para o dia em que voltarem.
  */
-export function programarComFila(carteira, semanas, ctx, { fila = null, hoje, reservados = new Set() }) {
+export function programarComFila(carteira, semanas, ctx, { fila = null, hoje, reservados = new Set(), segurar = () => null }) {
   const assinatura = assinaturaDasRegras(ctx);
   const anteriores = fila?.assinatura === assinatura ? fila.itens : null;
   const itens = {};
@@ -324,9 +324,10 @@ export function programarComFila(carteira, semanas, ctx, { fila = null, hoje, re
     const guardado = anteriores[p.numero];
     // Só vale o lugar guardado se os dias ainda são de uma mesma semana a calcular (não gravada nem encerrada).
     const dias = guardado?.dias.every((d) => semanaDoDia.has(d) && semanaDoDia.get(d) === semanaDoDia.get(guardado.dias[0])) ? guardado.dias : [];
-    itens[p.numero] = { posicao: guardado?.posicao ?? ++ultima, dias };
+    const desde = dias.length ? null : segurar(guardado); // pedido reservado para o agente autônomo (ver agente.mjs)
+    itens[p.numero] = { posicao: guardado?.posicao ?? ++ultima, dias, ...(desde ? { desde } : {}), ...(guardado?.avaliado ? { avaliado: true } : {}) };
     if (!ordemDePrioridade([p], ctx.semana).length) continue; // sem serviço (ainda sem cálculo): guarda o lugar, não ocupa
-    if (!dias.length) esperando.push(p);
+    if (!dias.length) { if (!desde) esperando.push(p); }
     else dias.forEach((d, k) => doDia.get(d).push(dias.length === 1 ? p : dividirPedido(p, k + 1, dias.length)));
   }
   esperando.sort((a, b) => itens[a.numero].posicao - itens[b.numero].posicao);
@@ -465,10 +466,10 @@ export function salvarSemana(db, escrita, { inicio, dias, por = "", hoje = hojeE
  * `para` = { inicio, dia }. As semanas envolvidas partem do que aparece na tela (gravada ou calculada) e ficam
  * gravadas, as duas juntas. Entre semanas o pedido vai inteiro; semana de origem já encerrada não é alterada.
  */
-export function transferirPedido(db, escrita, { numero, de, para, por = "", hoje = hojeEmSaoPaulo() }) {
+export function transferirPedido(db, escrita, { numero, de, para, por = "", hoje = hojeEmSaoPaulo(), segurar }) {
   if (!Number.isInteger(numero) || !semanaValida(de?.inicio) || !semanaValida(para?.inicio)) throw erroDeEntrada("Transferência inválida.");
   const comoEstaNaTela = (inicio) => {
-    const semana = gerarProgramacao(db, { mes: inicio.slice(0, 7), hoje }).semanas.find((s) => s.inicio === inicio);
+    const semana = gerarProgramacao(db, { mes: inicio.slice(0, 7), hoje, segurar }).semanas.find((s) => s.inicio === inicio);
     if (!semana) throw erroDeEntrada("Essa semana não está mais na programação: atualize a tela.");
     return Object.fromEntries(semana.dias.map((d) => [d.dia, d.pedidos.map((p) => p.numero)]));
   };
@@ -606,7 +607,7 @@ export function excluirSemana(escrita, inicio) {
  * programarComFila). Semana encerrada e não gravada não aparece. Semana em andamento (corte começado) não gravada vem
  * marcada. Para um mês futuro, as semanas do mês atual são programadas antes (sem aparecer), para não repetir pedidos.
  */
-export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo() }) {
+export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo(), segurar }) {
   const mesAtual = hoje.slice(0, 7);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes) || mes < mesAtual) throw erroDeEntrada("Mês inválido: escolha o mês atual ou um próximo.");
   // Calcula sempre o horizonte todo: o corte de um mês pode adiantar serviço do mês seguinte.
@@ -623,7 +624,7 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo() }) {
   const porNumero = new Map(carteira.map((p) => [p.numero, p]));
   const reservados = new Set([...planos.values()].filter((p) => ultimoDia(p) >= hoje).flatMap((p) => [...numerosDoPlano(p)]));
   const calculaveis = todasDoPeriodo.filter((s) => !planos.has(s.inicio) && naoEncerrou(s));
-  const { semanas: calculadas, fila } = programarComFila(carteira.filter((p) => !reservados.has(p.numero)), calculaveis, ctx, { fila: lerFila(db), hoje, reservados });
+  const { semanas: calculadas, fila } = programarComFila(carteira.filter((p) => !reservados.has(p.numero)), calculaveis, ctx, { fila: lerFila(db), hoje, reservados, segurar });
   const calculadaPorInicio = new Map(calculaveis.map((s, i) => [s.inicio, calculadas[i]]));
 
   // Pedidos de semana gravada que já encerrou e continuam abertos voltam para a fila: avisa quem reaparecer.

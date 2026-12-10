@@ -11,7 +11,7 @@ import path from "node:path";
 
 const UM_MB = 1024 * 1024;
 
-export function criarAtualizador({ db, config }) {
+export function criarAtualizador({ db, config, aoTerminar }) {
   const intervaloMin = Number.isFinite(config.atualizacaoIntervaloMin) ? config.atualizacaoIntervaloMin : 60;
   const [horaIni, horaFim] = String(config.atualizacaoJanela).split("-").map(Number);
   const janela = Number.isInteger(horaIni) && Number.isInteger(horaFim) ? [horaIni, horaFim] : [6, 20];
@@ -85,6 +85,7 @@ export function criarAtualizador({ db, config }) {
           estado.etapa = "calculo";
           const calculo = await executar(["src/calcular.mjs"]);
           if (calculo !== 0) estado.aviso = "O cálculo de materiais falhou; os valores de material podem estar desatualizados.";
+          else Promise.resolve(aoTerminar?.()).catch((e) => log(`agente: ${e?.message ?? e}`));
         }
       } catch (erro) {
         estado.aviso = `Falha inesperada: ${erro?.message ?? erro}`;
