@@ -271,6 +271,12 @@ CREATE TABLE IF NOT EXISTS programacao_config (
   salvo_por  TEXT NOT NULL DEFAULT ''
 );
 
+-- Pedidos que o Apontamento já mostrou na expedição (ver expedicao.mjs): não voltam para a fila da programação.
+CREATE TABLE IF NOT EXISTS pedido_feito (
+  numero   INTEGER PRIMARY KEY,
+  visto_em TEXT NOT NULL
+);
+
 -- Agente autônomo de PCP: ligado/desligado (sem linha = ligado) e o que ele fez em cada rodada.
 CREATE TABLE IF NOT EXISTS programacao_agente (
   id            INTEGER PRIMARY KEY CHECK (id = 1),

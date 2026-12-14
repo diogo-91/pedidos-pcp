@@ -244,3 +244,21 @@ test("mudar a capacidade monta a fila de novo", () => {
   const porDia = Object.values(onde).reduce((t, [d]) => ({ ...t, [d]: (t[d] ?? 0) + 1 }), {});
   assert.ok(Object.values(porDia).every((n) => n === 1));
 });
+
+test("pedido de semana encerrada que já chegou na expedição não volta para a fila", () => {
+  const db = banco([[1500, 100, 1000, 200], [1501, 100, 500, 500], [1502, 100, 500, 500]]);
+  salvarSemana(db, db, { inicio: "2026-12-07", dias: dias1, hoje: HOJE });
+  db.prepare("INSERT INTO pedido_feito (numero, visto_em) VALUES (1500, ?), (1502, ?)").run(AGORA, AGORA);
+  const depois = gerarProgramacao(db, { mes: "2026-12", hoje: "2026-12-14" });
+  const numeros = (semanas) => semanas.flatMap((s) => s.dias.flatMap((d) => d.pedidos.map((p) => p.numero)));
+  const [passada, ...seguintes] = depois.semanas;
+  assert.deepEqual(numeros([passada]).sort(), [1500, 1501, 1502]); // a semana gravada continua como foi feita
+  assert.deepEqual(numeros(seguintes), [1501]); // só o que não chegou na expedição ganha data nova
+  assert.ok(depois.disponiveis.some((p) => p.numero === 1500)); // o PCP ainda consegue incluir à mão
+});
+
+test("pedido feito que não esteve em semana encerrada continua sendo programado", () => {
+  const db = banco([[1600, 100, 1000, 200]]);
+  db.prepare("INSERT INTO pedido_feito (numero, visto_em) VALUES (1600, ?)").run(AGORA);
+  assert.ok(mes(db).semanas.some((s) => s.dias.some((d) => d.pedidos.some((p) => p.numero === 1600))));
+});

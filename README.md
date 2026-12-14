@@ -196,6 +196,7 @@ sem dependências). Testado localmente: build, subida, token, host e healthcheck
    | `PEDIDOS_TOKEN` | senha longa (≥ 24 caracteres): `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
    | `PEDIDOS_HOSTS_PERMITIDOS` | nome interno do serviço, ex.: `pedidos-pcp` |
    | `NOMUS_BASE_URL`, `NOMUS_TOKEN` | os mesmos da integração Nomus que já funciona |
+   | `APONTAMENTO_BASE_URL` | endereço do app de Apontamento: pedido que já chegou na expedição não volta para a fila da programação |
    | `GROK_API_KEY`, `GROK_MODELO`, `GROK_ESFORCO` | para o assistente (opcional; use uma chave nova, não a que foi colada em chat) |
 
    Os padrões do container já são `PEDIDOS_HOST=0.0.0.0`, `NOMUS_LOCAL_DB=/data/nomus-local.sqlite`, fuso `America/Sao_Paulo`. Sem `PEDIDOS_TOKEN` o serviço

@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "./config.mjs";
+import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
+import { lerFeitos } from "./expedicao.mjs";
 import { PARAMETROS_PADRAO } from "./calculo.mjs";
 import { rotaDaCidade } from "./rotas.mjs";
 import { corDaBobinaPintada, corNaProgramacao } from "./bobina-pintada.mjs";
@@ -623,17 +625,22 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo(), segurar }) 
   const carteira = lerCarteira(db);
   const porNumero = new Map(carteira.map((p) => [p.numero, p]));
   const reservados = new Set([...planos.values()].filter((p) => ultimoDia(p) >= hoje).flatMap((p) => [...numerosDoPlano(p)]));
+  // Pedido de semana encerrada que continua aberto volta para a fila, menos o que já chegou na expedição (está produzido).
+  // Com saldo de entrega parcial, o que falta ainda precisa ser feito.
+  const encerradas = [...planos].filter(([, p]) => ultimoDia(p) < hoje);
+  const feitos = lerFeitos(db);
+  const jaProduzidos = new Set(encerradas.flatMap(([, p]) => [...numerosDoPlano(p)]).filter((n) => feitos.has(n) && !andamentoParcialDoPedido(n)));
+  const aProgramar = carteira.filter((p) => !jaProduzidos.has(p.numero));
   const calculaveis = todasDoPeriodo.filter((s) => !planos.has(s.inicio) && naoEncerrou(s));
-  const { semanas: calculadas, fila } = programarComFila(carteira.filter((p) => !reservados.has(p.numero)), calculaveis, ctx, { fila: lerFila(db), hoje, reservados, segurar });
+  const { semanas: calculadas, fila } = programarComFila(aProgramar.filter((p) => !reservados.has(p.numero)), calculaveis, ctx, { fila: lerFila(db), hoje, reservados, segurar });
   const calculadaPorInicio = new Map(calculaveis.map((s, i) => [s.inicio, calculadas[i]]));
 
   // Pedidos de semana gravada que já encerrou e continuam abertos voltam para a fila: avisa quem reaparecer.
-  const encerradas = [...planos].filter(([, p]) => ultimoDia(p) < hoje);
   const jaEstavam = (s) => s.pedidos.filter((p) => encerradas.some(([, plano]) => numerosDoPlano(plano).has(p.numero))).map((p) => p.codigo);
 
   // Sobra do mês pedido: o que não entrou em nenhuma semana até ele.
   const usadosAteOMes = new Set(calculaveis.flatMap((s, i) => (s.mes <= mes ? calculadas[i].pedidos.map((p) => p.numero) : [])));
-  const sobra = carteira.filter((p) => !reservados.has(p.numero) && !usadosAteOMes.has(p.numero));
+  const sobra = aProgramar.filter((p) => !reservados.has(p.numero) && !usadosAteOMes.has(p.numero));
 
   const todas = todasDoPeriodo.filter((s) => planos.has(s.inicio) || naoEncerrou(s)).map((s) => {
     const plano = planos.get(s.inicio);

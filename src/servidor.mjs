@@ -18,6 +18,7 @@ import { criarAtualizador } from "./atualizador.mjs";
 import { criarAssistente, ErroAssistente } from "./assistente.mjs";
 import { criarConsulta } from "./consulta-ia.mjs";
 import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
+import { atualizarFeitos } from "./expedicao.mjs";
 import { agenteLigado, criarAgente, segurarParaOAgente } from "./agente.mjs";
 import { contextoDaProgramacao, excluirSemana, gerarProgramacao, lerCarteira, lerPlanos, registrarAdiantados, salvarSemana, transferirPedido } from "./programacao.mjs";
 import { lerConfig, restaurarConfig, salvarConfig } from "./programacao-config.mjs";
@@ -457,6 +458,21 @@ function guardarPlanoDeCorte(registro) {
 function guardarPlanoPeriodicamente() {
   agente.rodar("verificação periódica").catch((erro) => console.error("[programacao] não calculou o plano de corte:", erro.message));
 }
+// Pedidos que já chegaram na expedição (quadro do Apontamento): não voltam para a fila quando a semana deles encerra.
+// Sem APONTAMENTO_BASE_URL, ou com o Apontamento fora, vale o que já foi guardado.
+const APONTAMENTO_URL = (process.env.APONTAMENTO_BASE_URL ?? "").trim();
+async function conferirExpedicao() {
+  if (!APONTAMENTO_URL) return;
+  try {
+    if (await atualizarFeitos(escrita(), APONTAMENTO_URL)) cacheProgramacao.clear();
+  } catch (erro) {
+    console.error("[programacao] não conferiu a expedição no Apontamento:", erro.message);
+  }
+}
+if (!APONTAMENTO_URL) console.warn("[programacao] APONTAMENTO_BASE_URL não configurado: pedido já produzido pode ser reprogramado.");
+conferirExpedicao();
+setInterval(conferirExpedicao, 10 * 60_000).unref();
+
 setTimeout(guardarPlanoPeriodicamente, 20_000).unref();
 setInterval(guardarPlanoPeriodicamente, 30 * 60_000).unref();
 
