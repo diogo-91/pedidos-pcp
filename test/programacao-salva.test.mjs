@@ -262,3 +262,16 @@ test("pedido feito que não esteve em semana encerrada continua sendo programado
   db.prepare("INSERT INTO pedido_feito (numero, visto_em) VALUES (1600, ?)").run(AGORA);
   assert.ok(mes(db).semanas.some((s) => s.dias.some((d) => d.pedidos.some((p) => p.numero === 1600))));
 });
+
+test("dá para tirar um pedido de semana encerrada mesmo com outros dela já gravados em semana seguinte", () => {
+  const db = banco([[1500, 100, 1000, 0], [1501, 100, 300, 0], [1502, 100, 700, 0]]);
+  salvarSemana(db, db, { inicio: "2026-12-07", dias: { "2026-12-07": [1500, 1501] }, hoje: HOJE });
+  const depois = "2026-12-14";
+  salvarSemana(db, db, { inicio: "2026-12-14", dias: { "2026-12-14": [1500, 1502] }, hoje: depois });
+  db.prepare("UPDATE pedido SET liberado = 0 WHERE numero = 1501").run(); // cancelado
+  salvarSemana(db, db, { inicio: "2026-12-07", dias: { "2026-12-07": [1500] }, hoje: depois });
+  const s = gerarProgramacao(db, { mes: "2026-12", hoje: depois }).semanas.find((x) => x.inicio === "2026-12-07");
+  assert.deepEqual(s.dias[0].pedidos.map((p) => p.numero), [1500]);
+  // pedido que não estava nela continua sem poder entrar se já está em outra semana
+  assert.throws(() => salvarSemana(db, db, { inicio: "2026-12-07", dias: { "2026-12-07": [1500, 1502] }, hoje: depois }), /já está na semana gravada/);
+});

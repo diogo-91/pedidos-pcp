@@ -426,7 +426,8 @@ const semanaValida = (inicio) => /^\d{4}-\d{2}-\d{2}$/.test(String(inicio)) && d
 
 /**
  * Valida a semana que o PCP montou e devolve o plano a gravar. `planos` é o estado que vale para conferir repetição:
- * pedido novo no plano precisa estar na carteira e fora de outra semana gravada que não encerrou.
+ * pedido novo no plano precisa estar na carteira e fora de outra semana gravada que não encerrou. O que já estava
+ * nesta semana pode ficar: semana encerrada tem pedidos que depois foram para outra, e ainda dá para tirar um dela.
  */
 function montarPlano(planos, carteira, inicio, dias, hoje) {
   if (!semanaValida(inicio)) throw erroDeEntrada("Semana inválida.");
@@ -437,9 +438,10 @@ function montarPlano(planos, carteira, inicio, dias, hoje) {
   }
   const plano = { dias: Object.fromEntries(entradas.sort().map(([d, lista]) => [d, [...new Set(lista)]])), pedidos: {} };
   const anterior = planos.get(inicio);
+  const jaEstavam = anterior ? numerosDoPlano(anterior) : new Set();
   for (const numero of numerosDoPlano(plano)) {
     for (const [outra, p] of planos) {
-      if (outra !== inicio && ultimoDia(p) >= hoje && numerosDoPlano(p).has(numero)) {
+      if (!jaEstavam.has(numero) && outra !== inicio && ultimoDia(p) >= hoje && numerosDoPlano(p).has(numero)) {
         throw erroDeEntrada(`O pedido ${p.pedidos[numero]?.codigo ?? numero} já está na semana gravada de ${outra.slice(8, 10)}/${outra.slice(5, 7)}: tire de lá primeiro.`);
       }
     }
