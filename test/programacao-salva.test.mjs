@@ -245,7 +245,7 @@ test("mudar a capacidade monta a fila de novo", () => {
   assert.ok(Object.values(porDia).every((n) => n === 1));
 });
 
-test("pedido de semana encerrada que já chegou na expedição não volta para a fila", () => {
+test("pedido de semana encerrada fica só com a primeira data: não volta para a fila, tenha ou não chegado na expedição", () => {
   const db = banco([[1500, 100, 1000, 200], [1501, 100, 500, 500], [1502, 100, 500, 500]]);
   salvarSemana(db, db, { inicio: "2026-12-07", dias: dias1, hoje: HOJE });
   db.prepare("INSERT INTO pedido_feito (numero, visto_em) VALUES (1500, ?), (1502, ?)").run(AGORA, AGORA);
@@ -253,7 +253,7 @@ test("pedido de semana encerrada que já chegou na expedição não volta para a
   const numeros = (semanas) => semanas.flatMap((s) => s.dias.flatMap((d) => d.pedidos.map((p) => p.numero)));
   const [passada, ...seguintes] = depois.semanas;
   assert.deepEqual(numeros([passada]).sort(), [1500, 1501, 1502]); // a semana gravada continua como foi feita
-  assert.deepEqual(numeros(seguintes), [1501]); // só o que não chegou na expedição ganha data nova
+  assert.deepEqual(numeros(seguintes), []); // 1501 não chegou na expedição, mas já tem a data da semana gravada
   assert.ok(depois.disponiveis.some((p) => p.numero === 1500)); // o PCP ainda consegue incluir à mão
 });
 

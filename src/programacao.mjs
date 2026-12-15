@@ -6,8 +6,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "./config.mjs";
-import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
-import { lerFeitos } from "./expedicao.mjs";
 import { PARAMETROS_PADRAO } from "./calculo.mjs";
 import { rotaDaCidade } from "./rotas.mjs";
 import { corDaBobinaPintada, corNaProgramacao } from "./bobina-pintada.mjs";
@@ -627,18 +625,14 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo(), segurar }) 
   const carteira = lerCarteira(db);
   const porNumero = new Map(carteira.map((p) => [p.numero, p]));
   const reservados = new Set([...planos.values()].filter((p) => ultimoDia(p) >= hoje).flatMap((p) => [...numerosDoPlano(p)]));
-  // Pedido de semana encerrada que continua aberto volta para a fila, menos o que já chegou na expedição (está produzido).
-  // Com saldo de entrega parcial, o que falta ainda precisa ser feito.
+  // Pedido tem uma data só: o de semana gravada que já encerrou fica nela, mesmo que continue aberto, e não volta para a
+  // fila. O PCP ainda pode incluir à mão (lista "disponiveis") se precisar mesmo de uma data nova.
   const encerradas = [...planos].filter(([, p]) => ultimoDia(p) < hoje);
-  const feitos = lerFeitos(db);
-  const jaProduzidos = new Set(encerradas.flatMap(([, p]) => [...numerosDoPlano(p)]).filter((n) => feitos.has(n) && !andamentoParcialDoPedido(n)));
-  const aProgramar = carteira.filter((p) => !jaProduzidos.has(p.numero));
+  const jaProgramados = new Set(encerradas.flatMap(([, p]) => [...numerosDoPlano(p)]));
+  const aProgramar = carteira.filter((p) => !jaProgramados.has(p.numero));
   const calculaveis = todasDoPeriodo.filter((s) => !planos.has(s.inicio) && naoEncerrou(s));
   const { semanas: calculadas, fila } = programarComFila(aProgramar.filter((p) => !reservados.has(p.numero)), calculaveis, ctx, { fila: lerFila(db), hoje, reservados, segurar });
   const calculadaPorInicio = new Map(calculaveis.map((s, i) => [s.inicio, calculadas[i]]));
-
-  // Pedidos de semana gravada que já encerrou e continuam abertos voltam para a fila: avisa quem reaparecer.
-  const jaEstavam = (s) => s.pedidos.filter((p) => encerradas.some(([, plano]) => numerosDoPlano(plano).has(p.numero))).map((p) => p.codigo);
 
   // Sobra do mês pedido: o que não entrou em nenhuma semana até ele.
   const usadosAteOMes = new Set(calculaveis.flatMap((s, i) => (s.mes <= mes ? calculadas[i].pedidos.map((p) => p.numero) : [])));
@@ -650,7 +644,6 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo(), segurar }) 
       return { mes: s.mes, ...montarSemanaSalva(s, plano, porNumero, ctx), emAndamento: naoEncerrou(s) && emAndamento(s), salva: { em: plano.salvoEm, por: plano.salvoPor } };
     }
     const semana = calculadaPorInicio.get(s.inicio);
-    const repetidos = jaEstavam(semana);
     return {
       mes: s.mes,
       ...semana,
@@ -658,7 +651,6 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo(), segurar }) 
       salva: null,
       avisos: [
         ...(emAndamento(s) ? ["Semana em andamento e ainda não gravada: grave para fixar. Pedido novo só entra nos dias que ainda não foram para o corte."] : []),
-        ...(repetidos.length ? [`Já estavam numa semana gravada que encerrou e continuam abertos: ${repetidos.join(", ")}.`] : []),
         ...semana.avisos,
       ],
     };
