@@ -21,10 +21,10 @@ test("semanas do mês: Semana 1 na primeira segunda-feira, segunda a sexta, sem 
   assert.equal(semanasDoMes("2027-03").length, 5); // segundas 1, 8, 15, 22 e 29
 });
 
-test("programação só para o mês atual ou próximos (até 2 meses)", () => {
+test("programação só para o mês atual ou próximos (até 3 meses)", () => {
   const db = { prepare: () => ({ all: () => [], get: () => ({ m: null }) }) };
   assert.throws(() => gerarProgramacao(db, { mes: "2026-11", hoje: "2026-12-04" }), /Mês inválido/);
-  assert.throws(() => gerarProgramacao(db, { mes: "2027-03", hoje: "2026-12-04" }), /2 meses/);
+  assert.throws(() => gerarProgramacao(db, { mes: "2027-04", hoje: "2026-12-04" }), /3 meses/);
   assert.throws(() => gerarProgramacao(db, { mes: "dez", hoje: "2026-12-04" }), /Mês inválido/);
   const r = gerarProgramacao(db, { mes: "2026-12", hoje: "2026-12-04" });
   assert.equal(r.semanas.length, 4);

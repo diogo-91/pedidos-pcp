@@ -45,13 +45,13 @@ function regrasEmVigor(programacao) {
 export function ferramentasDaProgramacao(fontes) {
   const hoje = () => fontes.hoje();
   const mesAtual = () => hoje().slice(0, 7);
-  const horizonte = () => [mesAtual(), proximoMes(mesAtual()), proximoMes(proximoMes(mesAtual()))];
+  const horizonte = () => [mesAtual(), proximoMes(mesAtual()), proximoMes(proximoMes(mesAtual())), proximoMes(proximoMes(proximoMes(mesAtual())))];
   /** A semana "de agora": no fim de semana já é a próxima. */
   const dataPadrao = () => {
     const d = diaDaSemana(hoje());
     return d === 6 ? somarDias(hoje(), 2) : d === 0 ? somarDias(hoje(), 1) : hoje();
   };
-  /** Todas as semanas até 2 meses à frente, em ordem. */
+  /** Todas as semanas até 3 meses à frente, em ordem. */
   const todasAsSemanas = () => horizonte().flatMap((m) => fontes.doMes(m).semanas).sort((a, b) => a.inicio.localeCompare(b.inicio));
 
   function acharSemana(data) {
@@ -147,7 +147,7 @@ export function ferramentasDaProgramacao(fontes) {
         const base = { codigo: p?.codigo ?? codigoDe(n), cliente: p?.cliente, prazo: p?.prazo };
         if (mapa.has(n)) return { ...base, programado_em: mapa.get(n) };
         if (p && !temServico(p)) return { ...base, fora_da_programacao: "liberado, mas sem serviço de fábrica calculado (revenda, acessório ou item sem regra)" };
-        if (p) return { ...base, fora_da_programacao: "liberado, mas não coube em nenhuma semana até 2 meses à frente" };
+        if (p) return { ...base, fora_da_programacao: "liberado, mas não coube em nenhuma semana até 3 meses à frente" };
         if (aguardando.has(n)) return { ...base, fora_da_programacao: "aguardando liberação no Nomus: só entra quando for liberado" };
         if (encerrados.has(n)) return { ...base, fora_da_programacao: `encerrado (${encerrados.get(n) || "baixado"})` };
         return { ...base, fora_da_programacao: "não encontrado na carteira" };

@@ -43,7 +43,7 @@ export function vagasEPendentes(db, fontes) {
   const hoje = fontes.hoje();
   const ctx = fontes.contexto();
   const mes = hoje.slice(0, 7);
-  const semanas = [mes, proximoMes(mes), proximoMes(proximoMes(mes))].flatMap((m) => fontes.doMes(m).semanas);
+  const semanas = [mes, proximoMes(mes), proximoMes(proximoMes(mes)), proximoMes(proximoMes(proximoMes(mes)))].flatMap((m) => fontes.doMes(m).semanas);
   const carteira = new Map(fontes.carteira().map((p) => [p.numero, p]));
   const dias = new Map();
   for (const s of semanas) {

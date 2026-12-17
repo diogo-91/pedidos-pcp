@@ -640,8 +640,8 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo(), segurar }) 
   const mesAtual = hoje.slice(0, 7);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes) || mes < mesAtual) throw erroDeEntrada("Mês inválido: escolha o mês atual ou um próximo.");
   // Calcula sempre o horizonte todo: o corte de um mês pode adiantar serviço do mês seguinte.
-  const horizonte = [mesAtual, proximoMes(mesAtual), proximoMes(proximoMes(mesAtual))];
-  if (mes > horizonte.at(-1)) throw erroDeEntrada("A programação vai até 2 meses à frente.");
+  const horizonte = [mesAtual, proximoMes(mesAtual), proximoMes(proximoMes(mesAtual)), proximoMes(proximoMes(proximoMes(mesAtual)))];
+  if (mes > horizonte.at(-1)) throw erroDeEntrada("A programação vai até 3 meses à frente.");
   const { config: regras, alteradoEm, alteradoPor } = lerConfig(db);
   const ctx = contextoDaProgramacao(regras);
   const planos = lerPlanos(db);
@@ -711,7 +711,7 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo(), segurar }) 
       sobraPedidos: comBobina(sobra).length,
       sobraBobinaKg: Math.round(comBobina(sobra).reduce((t, p) => t + p.bobinaKg, 0)),
     },
-    // Para onde dá para transferir um pedido: todas as semanas que ainda não encerraram, até 2 meses à frente.
+    // Para onde dá para transferir um pedido: todas as semanas que ainda não encerraram, até 3 meses à frente.
     destinos: horizonte
       .flatMap((m) => semanasDoMes(m, ctx.feriados))
       .map((s) => {

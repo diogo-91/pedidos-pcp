@@ -41,7 +41,7 @@
 
 - O PCP pode editar qualquer semana à mão, direto na tabela do dia: mudar a ordem de produção, transferir o pedido,
   dividir entre dias da semana (partes iguais), excluir e adicionar outro pedido da carteira.
-- **Transferir** vale para qualquer dia de qualquer semana que não encerrou, do mês atual até 2 meses à frente. Entre
+- **Transferir** vale para qualquer dia de qualquer semana que não encerrou, do mês atual até 3 meses à frente. Entre
   semanas o pedido vai inteiro, e as semanas de origem e de destino ficam gravadas.
 - A primeira edição (ou o botão "Gravar semana") **grava** a semana no banco do serviço; o Nomus não é alterado.
 - Semana gravada **não é mais recalculada**. Os pedidos dela não entram em outra semana (e um pedido não pode estar em

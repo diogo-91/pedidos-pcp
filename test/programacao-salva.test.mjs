@@ -136,11 +136,11 @@ test("transfere para outra semana e para outro mês, gravando as duas", () => {
   assert.throws(() => transferir({ inicio: "2027-01-04" }, { inicio: "2026-12-14", dia: "2026-12-30" }), /da própria semana/);
 });
 
-test("lista os destinos de transferência até 2 meses à frente", () => {
+test("lista os destinos de transferência até 3 meses à frente", () => {
   const destinos = mes(banco([[1500, 100, 0, 0]])).destinos;
   assert.equal(destinos[0].inicio, "2026-12-07");
   assert.deepEqual(destinos[0].dias, ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]);
-  assert.ok(destinos.some((d) => d.inicio.startsWith("2027-02")));
+  assert.ok(destinos.some((d) => d.inicio.startsWith("2027-03")));
 });
 
 test("o corte adiantado de hoje é registrado e não volta para a lista no dia seguinte", () => {
