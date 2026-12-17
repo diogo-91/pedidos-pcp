@@ -277,6 +277,14 @@ CREATE TABLE IF NOT EXISTS pedido_feito (
   visto_em TEXT NOT NULL
 );
 
+-- Pedidos cancelados no PCP ou no Nomus (ver cancelados.mjs): saem da programação e aparecem à parte.
+CREATE TABLE IF NOT EXISTS pedido_cancelado (
+  numero   INTEGER NOT NULL,
+  origem   TEXT NOT NULL,
+  visto_em TEXT NOT NULL,
+  PRIMARY KEY (numero, origem)
+);
+
 -- Agente autônomo de PCP: ligado/desligado (sem linha = ligado) e o que ele fez em cada rodada.
 CREATE TABLE IF NOT EXISTS programacao_agente (
   id            INTEGER PRIMARY KEY CHECK (id = 1),

@@ -10,6 +10,7 @@ import { PARAMETROS_PADRAO } from "./calculo.mjs";
 import { rotaDaCidade } from "./rotas.mjs";
 import { corDaBobinaPintada, corNaProgramacao } from "./bobina-pintada.mjs";
 import { CONFIG_PADRAO, lerConfig } from "./programacao-config.mjs";
+import { lerCancelados } from "./cancelados.mjs";
 import { adiantarEtapas, dividirPedido, encaixar, encherDias, estimarRota, ordenarSequencia, PARAMETROS_LOGISTICA } from "./programacao-diaria.mjs";
 import {
   agruparSemana, capacidadeDaSemana, cargaDosSetores, consumoDoPedido, corDoForro, materiaisComMargem, materiaisDaSemana, nomeDaCor, NOMES_DOS_SETORES, ordemDePrioridade,
@@ -227,7 +228,7 @@ function montarDia(dia, pedidosDoDia, ctx) {
     entradas: pedidosDoDia.map((p) => ({
       chave: p.parte ? `${p.numero}/${p.parte.numero}` : String(p.numero), numero: p.numero, codigo: p.codigo, cliente: p.cliente, perfil: unicos(p, "perfil"), cor: unicos(p, "cor"),
       bobinaKg: Math.round(p.bobinaKg * 10) / 10, parte: p.parte ? { numero: p.parte.numero, de: p.parte.de } : null, carga: cargaDosSetores(p),
-      bobinaForroKg: Math.round(p.itens.reduce((t, i) => t + (i.bobinaForroKg ?? 0), 0) * 10) / 10,
+      bobinaForroKg: p.foraDaCarteira ? 0 : Math.round(p.itens.reduce((t, i) => t + (i.bobinaForroKg ?? 0), 0) * 10) / 10,
       corForro: [...new Set(p.itens.filter((i) => i.categoria === "FORRO").map((i) => corDoForro(i.produto)))].join(" / "),
     })),
     // Pedido dividido em dias carrega parte a parte (o inteiro não caberia na logística de um dia).
@@ -374,15 +375,18 @@ export function lerFila(db) {
 
 /**
  * Uma semana gravada pelo PCP: os dias e a ordem são os do plano (nada é reordenado). O mesmo pedido em mais de um dia
- * vira partes iguais. Pedido que saiu da carteira (entregue, cancelado, baixado) continua, com a cópia gravada.
+ * vira partes iguais. Pedido que saiu da carteira (entregue, cancelado, baixado) continua, com a cópia gravada, mas
+ * não pede mais matéria-prima (bobina, forro, isolante, cola e tinta). O cancelado sai dos dias e vai para `cancelados`.
  */
-export function montarSemanaSalva(info, plano, carteiraPorNumero, ctx) {
+export function montarSemanaSalva(info, plano, carteiraPorNumero, ctx, cancelados = new Set()) {
+  const { dias: planoDosDias, fora: canceladosDaSemana } = separarCancelados(plano, carteiraPorNumero, cancelados);
+  plano = { ...plano, dias: planoDosDias };
   const datas = Object.keys(plano.dias).sort();
   const vezes = new Map();
   for (const d of datas) for (const n of plano.dias[d]) vezes.set(n, (vezes.get(n) ?? 0) + 1);
   const bases = new Map([...vezes.keys()].map((n) => {
     const atual = carteiraPorNumero.get(n);
-    return [n, atual ?? { ...plano.pedidos[n], foraDaCarteira: true }];
+    return [n, atual ?? { ...plano.pedidos[n], foraDaCarteira: true, bobinaKg: 0 }];
   }));
   const vistos = new Map();
   const dias = datas.map((dia) => montarDia(dia, plano.dias[dia].map((n) => {
@@ -398,7 +402,22 @@ export function montarSemanaSalva(info, plano, carteiraPorNumero, ctx) {
   if (resumo.bobinaKg > ctx.semana.bobinaKgPorSemana) avisos.push(`A semana tem ${metrosInteiros(resumo.bobinaKg)} kg de bobina, acima dos ${metrosInteiros(ctx.semana.bobinaKgPorSemana)} kg.`);
   const fora = programados.filter((p) => p.foraDaCarteira);
   if (fora.length) avisos.push(`Saíram da carteira depois de gravados (entregues, cancelados ou baixados): ${fora.map((p) => p.codigo).join(", ")}.`);
-  return montarSemanaPronta(info, dias, programados, resumo, avisos, ctx);
+  return { ...montarSemanaPronta(info, dias, programados, resumo, avisos, ctx), cancelados: canceladosDaSemana };
+}
+
+/** Tira os cancelados dos dias do plano e devolve à parte, com o dia em que cada um estava. */
+function separarCancelados(plano, carteiraPorNumero, cancelados) {
+  const fora = [];
+  const dias = {};
+  for (const [dia, lista] of Object.entries(plano.dias).sort()) {
+    dias[dia] = lista.filter((n) => !cancelados.has(n));
+    for (const n of lista) {
+      if (!cancelados.has(n)) continue;
+      const p = carteiraPorNumero.get(n) ?? plano.pedidos[n];
+      if (p) fora.push({ numero: n, codigo: p.codigo, cliente: p.cliente, cidade: p.cidade, dia, m2: Math.round(telha(p) * 10) / 10, perfil: unicos(p, "perfil"), cor: unicos(p, "cor") });
+    }
+  }
+  return { dias, fora };
 }
 
 /** Planos gravados: Map(segunda-feira → { dias, pedidos, salvoEm, salvoPor }). */
@@ -427,7 +446,7 @@ const semanaValida = (inicio) => /^\d{4}-\d{2}-\d{2}$/.test(String(inicio)) && d
  * pedido novo no plano precisa estar na carteira e fora de outra semana gravada que não encerrou. O que já estava
  * nesta semana pode ficar: semana encerrada tem pedidos que depois foram para outra, e ainda dá para tirar um dela.
  */
-function montarPlano(planos, carteira, inicio, dias, hoje) {
+function montarPlano(planos, carteira, inicio, dias, hoje, cancelados = new Set()) {
   if (!semanaValida(inicio)) throw erroDeEntrada("Semana inválida.");
   const permitidos = new Set([0, 1, 2, 3, 4, 5].map((k) => somarDias(inicio, k)));
   const entradas = Object.entries(dias ?? {});
@@ -447,6 +466,14 @@ function montarPlano(planos, carteira, inicio, dias, hoje) {
     if (!pedido) throw erroDeEntrada(`O pedido ${numero} não está na carteira liberada.`);
     plano.pedidos[numero] = pedido;
   }
+  // A tela não mostra os cancelados, então eles não vêm no plano novo: continuam gravados no dia em que estavam.
+  for (const [dia, lista] of Object.entries(anterior?.dias ?? {})) {
+    for (const numero of lista) {
+      if (!cancelados.has(numero) || !plano.dias[dia] || plano.dias[dia].includes(numero)) continue;
+      plano.dias[dia].push(numero);
+      plano.pedidos[numero] = anterior.pedidos[numero];
+    }
+  }
   return plano;
 }
 
@@ -460,7 +487,7 @@ const inserirPlano = (escrita, inicio, plano, por) => escrita
  */
 export function salvarSemana(db, escrita, { inicio, dias, por = "", hoje = hojeEmSaoPaulo() }) {
   const carteira = new Map(lerCarteira(db).map((p) => [p.numero, p]));
-  inserirPlano(escrita, inicio, montarPlano(lerPlanos(db), carteira, inicio, dias, hoje), por);
+  inserirPlano(escrita, inicio, montarPlano(lerPlanos(db), carteira, inicio, dias, hoje, lerCancelados(db)), por);
 }
 
 /**
@@ -490,7 +517,7 @@ export function transferirPedido(db, escrita, { numero, de, para, por = "", hoje
   const carteira = new Map(lerCarteira(db).map((p) => [p.numero, p]));
   const gravacoes = [];
   const preparar = (inicio, dias) => {
-    const plano = montarPlano(planos, carteira, inicio, dias, hoje);
+    const plano = montarPlano(planos, carteira, inicio, dias, hoje, lerCancelados(db));
     planos.set(inicio, plano);
     gravacoes.push([inicio, plano]);
   };
@@ -622,7 +649,8 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo(), segurar }) 
   const naoEncerrou = (s) => (planos.has(s.inicio) ? ultimoDia(planos.get(s.inicio)) : s.dias.at(-1)) >= hoje;
   const emAndamento = (s) => diaDoCorte(s.dias[0], 1, ctx.feriados) <= hoje; // o corte do 1º dia é no dia útil anterior (sexta)
 
-  const carteira = lerCarteira(db);
+  const cancelados = lerCancelados(db);
+  const carteira = lerCarteira(db).filter((p) => !cancelados.has(p.numero));
   const porNumero = new Map(carteira.map((p) => [p.numero, p]));
   const reservados = new Set([...planos.values()].filter((p) => ultimoDia(p) >= hoje).flatMap((p) => [...numerosDoPlano(p)]));
   // Pedido tem uma data só: o de semana gravada que já encerrou fica nela, mesmo que continue aberto, e não volta para a
@@ -641,7 +669,7 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo(), segurar }) 
   const todas = todasDoPeriodo.filter((s) => planos.has(s.inicio) || naoEncerrou(s)).map((s) => {
     const plano = planos.get(s.inicio);
     if (plano) {
-      return { mes: s.mes, ...montarSemanaSalva(s, plano, porNumero, ctx), emAndamento: naoEncerrou(s) && emAndamento(s), salva: { em: plano.salvoEm, por: plano.salvoPor } };
+      return { mes: s.mes, ...montarSemanaSalva(s, plano, porNumero, ctx, cancelados), emAndamento: naoEncerrou(s) && emAndamento(s), salva: { em: plano.salvoEm, por: plano.salvoPor } };
     }
     const semana = calculadaPorInicio.get(s.inicio);
     return {

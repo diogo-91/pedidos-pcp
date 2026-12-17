@@ -225,6 +225,7 @@ export function materiaisDaSemana(pedidos) {
   const tintaPorCor = new Map();
   let bobina = 0, eps = 0, pir = 0, cola = 0, forro = 0, pvc = 0;
   for (const p of pedidos) {
+    if (p.foraDaCarteira) continue; // entregue, cancelado ou baixado: não há mais o que comprar
     for (const i of p.itens) {
       bobina += i.bobinaKg ?? 0;
       somar(bobinaPorPerfil, nomeDaBobina(i), i.bobinaKg);
@@ -266,6 +267,7 @@ export function materiaisDaSemana(pedidos) {
  * linha do material. Chaves: "bobina:TR40", "bobinaForro:Branco", "forroPvc:Cumaru", "eps", "pir", "cola", "tinta:Branco".
  */
 export function consumoDoPedido(pedido) {
+  if (pedido.foraDaCarteira) return {};
   const c = {};
   const somar = (chave, v) => { if (v > 0) c[chave] = Math.round(((c[chave] ?? 0) + v) * 1000) / 1000; };
   for (const i of pedido.itens ?? []) {

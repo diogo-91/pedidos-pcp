@@ -19,6 +19,8 @@ import { criarAssistente, ErroAssistente } from "./assistente.mjs";
 import { criarConsulta } from "./consulta-ia.mjs";
 import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
 import { atualizarFeitos } from "./expedicao.mjs";
+import { atualizarDoNomus, atualizarDoPcp, lerCancelados } from "./cancelados.mjs";
+import { NomusClient } from "./nomus.mjs";
 import { agenteLigado, criarAgente, segurarParaOAgente } from "./agente.mjs";
 import { contextoDaProgramacao, excluirSemana, gerarProgramacao, lerCarteira, lerPlanos, registrarAdiantados, salvarSemana, transferirPedido } from "./programacao.mjs";
 import { lerConfig, restaurarConfig, salvarConfig } from "./programacao-config.mjs";
@@ -472,6 +474,42 @@ async function conferirExpedicao() {
 if (!APONTAMENTO_URL) console.warn("[programacao] APONTAMENTO_BASE_URL não configurado: pedido já produzido pode ser reprogramado.");
 conferirExpedicao();
 setInterval(conferirExpedicao, 10 * 60_000).unref();
+
+// Pedidos cancelados (PCP e Nomus): saem da programação. Sem resposta de uma das fontes, vale o que já foi guardado.
+const PCP_URL = (process.env.PCP_URL ?? "https://pcp-pcp.matojc.easypanel.host").trim();
+const nomusDosCancelados = config.baseUrl && config.token ? new NomusClient({ baseUrl: config.baseUrl, token: config.token }) : null;
+const perguntadosAoNomus = new Map();
+let conferindoCancelados = false;
+async function conferirCancelados() {
+  if (conferindoCancelados) return; // a volta anterior ainda espera o limite de consultas do Nomus
+  conferindoCancelados = true;
+  try {
+    if (PCP_URL) {
+      try {
+        if (await atualizarDoPcp(escrita(), PCP_URL, { token: (process.env.PCP_TOKEN ?? "").trim() })) cacheProgramacao.clear();
+      } catch (erro) {
+        console.error("[programacao] não leu os cancelados no PCP:", erro.message);
+      }
+    }
+    if (nomusDosCancelados) {
+      const naCarteira = new Set(lerCarteira(db).map((p) => p.numero));
+      const jaCancelados = lerCancelados(db);
+      const sairam = new Map();
+      for (const plano of lerPlanos(db).values()) {
+        for (const n of Object.values(plano.dias).flat()) {
+          if (!naCarteira.has(n) && !jaCancelados.has(n)) sairam.set(n, { numero: n, codigo: plano.pedidos[n]?.codigo });
+        }
+      }
+      if (await atualizarDoNomus(escrita(), nomusDosCancelados, [...sairam.values()], { vistos: perguntadosAoNomus, idEmpresa: config.idEmpresa })) cacheProgramacao.clear();
+    }
+  } catch (erro) {
+    console.error("[programacao] não conferiu os cancelados no Nomus:", erro.message);
+  } finally {
+    conferindoCancelados = false;
+  }
+}
+conferirCancelados();
+setInterval(conferirCancelados, 10 * 60_000).unref();
 
 setTimeout(guardarPlanoPeriodicamente, 20_000).unref();
 setInterval(guardarPlanoPeriodicamente, 30 * 60_000).unref();

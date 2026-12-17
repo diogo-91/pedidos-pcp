@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { abrirBanco } from "../src/db.mjs";
 import { excluirSemana, gerarProgramacao, registrarAdiantados, salvarSemana, transferirPedido } from "../src/programacao.mjs";
+import { atualizarDoNomus, atualizarDoPcp, lerCancelados } from "../src/cancelados.mjs";
 import { lerConfig, restaurarConfig, salvarConfig, validarConfig } from "../src/programacao-config.mjs";
 
 const AGORA = "2026-12-04T12:00:00Z";
@@ -71,6 +72,13 @@ test("à mão pode passar da capacidade, mas avisa; pedido que sai da carteira c
   const s = mes(db).semanas[0];
   assert.equal(s.dias[0].pedidos[0].foraDaCarteira, true);
   assert.ok(s.avisos.some((a) => a.includes("Saíram da carteira")));
+  // fica na semana, mas não entra mais na matéria-prima
+  assert.equal(s.bobinaKg, 0);
+  assert.equal(s.materiais.bobinaKg, 0);
+  assert.equal(s.dias[0].bobinaKg, 0);
+  assert.equal(s.dias[0].materiais.bobinaKg, 0);
+  assert.equal(s.dias[0].pedidos[0].bobinaKg, 0);
+  assert.deepEqual(s.pedidos[0].consumo, {});
   // continua dando para editar a semana com ele
   salvarSemana(db, db, { inicio: "2026-12-07", dias: { "2026-12-07": [], "2026-12-08": [1500] }, hoje: HOJE });
   assert.equal(mes(db).semanas[0].dias[1].pedidos.length, 1);
@@ -274,4 +282,43 @@ test("dá para tirar um pedido de semana encerrada mesmo com outros dela já gra
   assert.deepEqual(s.dias[0].pedidos.map((p) => p.numero), [1500]);
   // pedido que não estava nela continua sem poder entrar se já está em outra semana
   assert.throws(() => salvarSemana(db, db, { inicio: "2026-12-07", dias: { "2026-12-07": [1500, 1502] }, hoje: depois }), /já está na semana gravada/);
+});
+
+test("cancelado sai dos dias, das contas e da carteira, aparece à parte e continua gravado quando a semana é editada", async () => {
+  const db = banco([[1500, 100, 1000, 0], [1501, 100, 300, 0], [1502, 100, 700, 0]]);
+  salvarSemana(db, db, { inicio: "2026-12-07", dias: { ...dias1, "2026-12-07": [1500, 1501], "2026-12-08": [] }, hoje: HOJE });
+  const lista = (statusDo1500) => async () => ({ ok: true, json: async () => ({ pedidos: [{ numero: 1500, statusPcp: statusDo1500 }, { numero: 1502, statusPcp: "CANCELADO" }] }) });
+  assert.equal(await atualizarDoPcp(db, "http://pcp", { buscar: lista("CANCELADO") }), true);
+  let r = mes(db);
+  const s = r.semanas[0];
+  assert.deepEqual(s.dias[0].pedidos.map((p) => p.numero), [1501]);
+  assert.deepEqual(s.cancelados.map((p) => [p.numero, p.dia, p.m2]), [[1500, "2026-12-07", 100]]);
+  assert.equal(s.bobinaKg, 320);
+  assert.equal(s.materiais.bobinaKg, 320);
+  assert.equal(s.dias[0].aReceber, 300);
+  assert.equal(s.dias[0].setores.corte.m2 <= 100, true);
+  assert.equal(r.disponiveis.some((p) => p.numero === 1500 || p.numero === 1502), false);
+  assert.equal(r.semanas.some((x) => x.pedidos.some((p) => p.numero === 1502)), false);
+  // a tela grava sem o cancelado; ele continua no dia
+  salvarSemana(db, db, { inicio: "2026-12-07", dias: { ...dias1, "2026-12-07": [1501], "2026-12-08": [] }, hoje: HOJE });
+  assert.deepEqual(mes(db).semanas[0].cancelados.map((p) => p.numero), [1500]);
+  // desfeito no PCP, volta para o dia
+  await atualizarDoPcp(db, "http://pcp", { buscar: lista("EM PRODUÇÃO") });
+  assert.deepEqual(mes(db).semanas[0].dias[0].pedidos.map((p) => p.numero).sort(), [1500, 1501]);
+});
+
+test("cancelado no Nomus: só quando todos os itens estão cancelados ou devolvidos", async () => {
+  const db = banco([]);
+  const consultas = [];
+  const nomus = { todasAsPaginas: async (_e, { query }) => (consultas.push(query), [
+    { codigoPedido: "PD 01500", idEmpresa: 3, itensPedido: [{ status: 6 }, { status: 8 }] },
+    { codigoPedido: "PD 01501", idEmpresa: 3, itensPedido: [{ status: 6 }, { status: 4 }] },
+    { codigoPedido: "PD 01500", idEmpresa: 1, itensPedido: [{ status: 4 }] },
+  ]) };
+  const pedidos = [{ numero: 1500, codigo: "PD 01500" }, { numero: 1501, codigo: "PD 01501" }];
+  const vistos = new Map();
+  assert.equal(await atualizarDoNomus(db, nomus, pedidos, { vistos, idEmpresa: 3 }), true);
+  assert.deepEqual([...lerCancelados(db)], [1500]);
+  await atualizarDoNomus(db, nomus, pedidos, { vistos, idEmpresa: 3 }); // perguntado há pouco: não consulta de novo
+  assert.equal(consultas.length, 1);
 });
