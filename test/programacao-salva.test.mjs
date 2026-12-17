@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { abrirBanco } from "../src/db.mjs";
 import { excluirSemana, gerarProgramacao, registrarAdiantados, salvarSemana, transferirPedido } from "../src/programacao.mjs";
-import { atualizarDoNomus, atualizarDoPcp, lerCancelados } from "../src/cancelados.mjs";
+import { atualizarDoNomus, atualizarDoPcp, lerCancelados, tirarReativados } from "../src/cancelados.mjs";
 import { lerConfig, restaurarConfig, salvarConfig, validarConfig } from "../src/programacao-config.mjs";
 
 const AGORA = "2026-12-04T12:00:00Z";
@@ -321,4 +321,8 @@ test("cancelado no Nomus: só quando todos os itens estão cancelados ou devolvi
   assert.deepEqual([...lerCancelados(db)], [1500]);
   await atualizarDoNomus(db, nomus, pedidos, { vistos, idEmpresa: 3 }); // perguntado há pouco: não consulta de novo
   assert.equal(consultas.length, 1);
+  // reativado no Nomus: volta para a carteira e deixa de contar como cancelado
+  assert.equal(tirarReativados(db, [1500], vistos), true);
+  assert.deepEqual([...lerCancelados(db)], []);
+  assert.equal(vistos.has(1500), false);
 });

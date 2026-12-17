@@ -19,7 +19,7 @@ import { criarAssistente, ErroAssistente } from "./assistente.mjs";
 import { criarConsulta } from "./consulta-ia.mjs";
 import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
 import { atualizarFeitos } from "./expedicao.mjs";
-import { atualizarDoNomus, atualizarDoPcp, lerCancelados } from "./cancelados.mjs";
+import { atualizarDoNomus, atualizarDoPcp, lerCancelados, tirarReativados } from "./cancelados.mjs";
 import { NomusClient } from "./nomus.mjs";
 import { agenteLigado, criarAgente, segurarParaOAgente } from "./agente.mjs";
 import { contextoDaProgramacao, excluirSemana, gerarProgramacao, lerCarteira, lerPlanos, registrarAdiantados, salvarSemana, transferirPedido } from "./programacao.mjs";
@@ -493,6 +493,7 @@ async function conferirCancelados() {
     }
     if (nomusDosCancelados) {
       const naCarteira = new Set(lerCarteira(db).map((p) => p.numero));
+      if (tirarReativados(escrita(), naCarteira, perguntadosAoNomus)) cacheProgramacao.clear();
       const jaCancelados = lerCancelados(db);
       const sairam = new Map();
       for (const plano of lerPlanos(db).values()) {

@@ -28,6 +28,17 @@ function guardar(escrita, origem, cancelados, continuam, agora) {
   return mudou > 0;
 }
 
+/** Cancelado no Nomus que voltou a ter item liberado (reativado) deixa de contar como cancelado. */
+export function tirarReativados(escrita, naCarteira, vistos = new Map()) {
+  let mudou = false;
+  const tirar = escrita.prepare("DELETE FROM pedido_cancelado WHERE numero = ? AND origem = 'nomus'");
+  for (const n of naCarteira) {
+    vistos.delete(n); // se sair de novo, o Nomus é perguntado na hora
+    mudou = Number(tirar.run(n).changes) > 0 || mudou;
+  }
+  return mudou;
+}
+
 /** Lê a lista do PCP (todos os pedidos de uma vez). A resposta traz dados do cliente: só o número e o status são usados. */
 export async function atualizarDoPcp(escrita, base, { buscar = fetch, token = "", agora = new Date().toISOString() } = {}) {
   const resposta = await buscar(`${base.replace(/\/+$/, "")}/api/pedidos?finalizados=1&antigos=1`, {
