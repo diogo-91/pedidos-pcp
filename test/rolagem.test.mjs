@@ -12,19 +12,19 @@ const dia = (d, ...numeros) => ({ dia: `2026-12-${d}`, entradas: numeros.map((n)
 const D = (d) => `2026-12-${d}`;
 /** Cada pedido tem 600 m (cabe um por dia), salvo os que o teste diz o contrário. */
 const metros = (extra = {}) => (n) => ({ corte: extra[n] ?? 600, colagem: extra[n] ?? 600 });
-const rolar = (dias, { iniciados = [], desde = "2026-12-18", carga = metros() } = {}) =>
-  rolarAtrasados({ dias, hoje: HOJE, capacidade: CAP, desde, carga, iniciou: (n) => iniciados.includes(n) });
+const rolar = (dias, { iniciados = [], concluidos = [], desde = "2026-12-18", carga = metros() } = {}) =>
+  rolarAtrasados({ dias, hoje: HOJE, capacidade: CAP, desde, carga, iniciou: (n) => iniciados.includes(n) || concluidos.includes(n), concluiu: (n) => concluidos.includes(n) });
 const listas = (r) => Object.fromEntries([...r.listas].map(([d, l]) => [d.slice(8), l]));
 const mov = (r) => r.movimentos.map((m) => [m.numero, m.motivo, m.de.map((d) => d.slice(8)).join(","), m.para?.slice(8) ?? null]);
 
 test("sem pedido atrasado nada muda", () => {
-  const r = rolar([dia("18", 1), dia("21", 2), dia("22", 3)], { iniciados: [1] });
+  const r = rolar([dia("18", 1), dia("21", 2), dia("22", 3)], { concluidos: [1] });
   assert.deepEqual(r.movimentos, []);
   assert.equal(r.listas.size, 0);
 });
 
 test("o atrasado vai para o próximo dia útil e empurra o resto, dia a dia, sem mudar a ordem", () => {
-  const r = rolar([dia("18", 1, 2), dia("21", 7), dia("22", 3), dia("23", 4), dia("24", 5), dia("28")], { iniciados: [2] });
+  const r = rolar([dia("18", 1, 2), dia("21", 7), dia("22", 3), dia("23", 4), dia("24", 5), dia("28")], { concluidos: [2] });
   // 1 não começou (2 sim): vai para segunda 21 e cada pedido seguinte desce para o dia útil seguinte (24 → 28, depois do feriado).
   assert.deepEqual(listas(r), { 18: [2], 21: [1], 22: [7], 23: [3], 24: [4], 28: [5] });
   assert.deepEqual(mov(r), [[1, "atrasado", "18", "21"], [7, "empurrado", "21", "22"], [3, "empurrado", "22", "23"], [4, "empurrado", "23", "24"], [5, "empurrado", "24", "28"]]);
@@ -47,9 +47,14 @@ test("quem já entrou em produção num dia futuro (corte adiantado) não é emp
   assert.deepEqual(listas(r), { 18: [], 21: [3], 22: [1, 4] });
 });
 
-test("começou a produzir, já tem dia no futuro ou saiu da carteira: não é movido", () => {
-  const r = rolar([dia("18", 1, 2, entrada(3, { inerte: true })), dia("22", 2), dia("23", 9)], { iniciados: [1] });
-  assert.deepEqual(r.movimentos, []); // 1 começou, 2 já está no dia 22, 3 está fora da carteira
+test("pronto, já tem dia no futuro ou saiu da carteira: não é movido", () => {
+  const r = rolar([dia("18", 1, 2, entrada(3, { inerte: true })), dia("22", 2), dia("23", 9)], { concluidos: [1] });
+  assert.deepEqual(r.movimentos, []); // 1 está pronto, 2 já está no dia 22, 3 está fora da carteira
+});
+
+test("começou (cortou ou pintou) mas não ficou pronto no dia: também rola", () => {
+  const r = rolar([dia("18", 1, 2), dia("21"), dia("22")], { iniciados: [1], concluidos: [2] });
+  assert.deepEqual(mov(r), [[1, "atrasado", "18", "21"]]);
 });
 
 test("só olha os dias a partir de `desde`", () => {
@@ -127,7 +132,7 @@ function montar({ iniciados = [], apontamentoFora = false } = {}) {
     fontes: { hoje: () => HOJE, contexto: () => ctx, carteira: () => carteira, planos },
     lerIniciados: async () => {
       if (apontamentoFora) throw new Error("fora do ar");
-      return { iniciados: new Set(iniciados) };
+      return { iniciados: new Set(iniciados), feitos: new Set(iniciados) };
     },
   });
   const fila = () => JSON.parse(db.prepare("SELECT dados FROM programacao_fila WHERE id = 1").get().dados).itens;

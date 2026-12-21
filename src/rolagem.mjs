@@ -22,11 +22,12 @@ const ROTULO = "Rolagem automática";
 /**
  * O cálculo, sem tocar em nada. `dias` = [{ dia, entradas: [{ numero, inerte?, dividido?, partes? }] }] (em ordem de
  * produção dentro do dia): os dias que ainda não passaram e os dias recentes que já passaram. `carga(numero)` = metros por
- * setor do pedido inteiro; `iniciou(numero)` = já entrou em produção.
+ * setor do pedido inteiro; `concluiu(numero)` = o pedido está pronto (todas as ordens na expedição): é o que não rola;
+ * `iniciou(numero)` = já entrou em produção (corte, pintura...): quem já começou e está em dia futuro não é empurrado.
  * Devolve `movimentos` [{ numero, de: [dias], para, motivo }] (`para` = null quando não sobrou dia), `listas` = Map(dia →
  * nova lista de números, só os dias que mudaram) e `ignorados` (divididos que ficaram para o PCP).
  */
-export function rolarAtrasados({ dias, hoje, capacidade, carga, iniciou, desde }) {
+export function rolarAtrasados({ dias, hoje, capacidade, carga, iniciou, concluiu, desde }) {
   const setores = Object.keys(capacidade);
   const ordenados = [...dias].sort((a, b) => a.dia.localeCompare(b.dia));
   const aberto = (dia) => dia >= hoje;
@@ -45,7 +46,7 @@ export function rolarAtrasados({ dias, hoje, capacidade, carga, iniciou, desde }
   for (const d of ordenados) {
     if (d.dia >= hoje || d.dia < desde) continue;
     for (const e of d.entradas) {
-      if (e.inerte || vivos.has(e.numero) || iniciou(e.numero)) continue;
+      if (e.inerte || vivos.has(e.numero) || concluiu(e.numero)) continue;
       if (e.dividido) {
         if (!ignorados.includes(e.numero)) ignorados.push(e.numero);
         continue;
@@ -159,8 +160,8 @@ export function criarRolagem({ db, escrita, fontes, lerIniciados, aoMudar }) {
   const ligada = () => db.prepare("SELECT ligada FROM programacao_rolagem WHERE id = 1").get()?.ligada === 1;
   const configuracao = () => db.prepare("SELECT ligada, desde, alterado_em, alterado_por FROM programacao_rolagem WHERE id = 1").get();
 
-  /** Calcula o que seria movido agora (nada é gravado). `iniciados` = Set de pedidos que entraram em produção. */
-  function calcular(iniciados, desde) {
+  /** Calcula o que seria movido agora (nada é gravado). `iniciados` = pedidos que já começaram; `feitos` = já prontos. */
+  function calcular({ iniciados, feitos }, desde) {
     const hoje = fontes.hoje();
     const ctx = fontes.contexto();
     const carteira = new Map(fontes.carteira().map((p) => [p.numero, p]));
@@ -171,6 +172,7 @@ export function criarRolagem({ db, escrita, fontes, lerIniciados, aoMudar }) {
       dias, hoje, capacidade: ctx.capacidade, desde,
       carga: (n) => cargaDosSetores(carteira.get(n)),
       iniciou: (n) => iniciados.has(n),
+      concluiu: (n) => feitos.has(n),
     });
     return { ...r, hoje, carteira, planos, fila, origem };
   }
@@ -213,27 +215,30 @@ export function criarRolagem({ db, escrita, fontes, lerIniciados, aoMudar }) {
   }
 
   const diaAnterior = () => diaDoCorte(fontes.hoje(), 1, fontes.contexto().feriados);
-  const resumir = ({ movimentos, ignorados }) => {
+  const divididos = ({ ignorados, carteira: base }) => (ignorados.length
+    ? `Divididos em dias, ficaram para o PCP decidir (transferir à mão): ${ignorados.map((n) => base.get(n)?.codigo ?? n).join(", ")}.` : null);
+  const resumir = (r) => {
+    const { movimentos } = r;
     const atrasados = movimentos.filter((m) => m.motivo === "atrasado").length;
     const empurrados = movimentos.filter((m) => m.motivo === "empurrado").length;
     const semDia = movimentos.filter((m) => !m.para).length;
     return [
-      `${atrasados} pedido(s) que não entraram em produção foram para o próximo dia útil; ${empurrados} que já estavam na frente desceram para abrir espaço.`,
+      `${atrasados} pedido(s) que não ficaram prontos no dia foram para o próximo dia útil; ${empurrados} que já estavam na frente desceram para abrir espaço.`,
       semDia ? `${semDia} não couberam em nenhum dia dos próximos 3 meses e voltam para a fila normal.` : null,
-      ignorados.length ? `${ignorados.length} pedido(s) dividido(s) em dias ficaram para o PCP decidir.` : null,
+      divididos(r),
     ].filter(Boolean).join(" ");
   };
 
   /** O que a rolagem faria agora, sem gravar: serve para conferir antes de ligar. */
   async function simular() {
-    const { iniciados } = await lerIniciados().catch((erro) => {
+    const leitura = await lerIniciados().catch((erro) => {
       console.error("[rolagem]", erro?.message ?? erro);
       throw Object.assign(new Error(`Não consegui ler o Apontamento (${erro?.message ?? erro}): sem ele não dá para saber quem entrou em produção.`), { status: 502 });
     });
     const desde = configuracao()?.desde ?? diaAnterior();
-    const r = calcular(iniciados, desde);
+    const r = calcular(leitura, desde);
     return {
-      desde, movimentos: r.movimentos.map((m) => ({ ...m, ...resumoDoPedido(r.carteira.get(m.numero) ?? {}) })), ignorados: r.ignorados, resumo: r.movimentos.length ? resumir(r) : "Nada a mover.",
+      desde, movimentos: r.movimentos.map((m) => ({ ...m, ...resumoDoPedido(r.carteira.get(m.numero) ?? {}) })), ignorados: r.ignorados, resumo: r.movimentos.length ? resumir(r) : ["Nada a mover.", divididos(r)].filter(Boolean).join(" "),
     };
   }
 
@@ -244,17 +249,17 @@ export function criarRolagem({ db, escrita, fontes, lerIniciados, aoMudar }) {
     try {
       ultimaVerificacao = new Date().toISOString();
       if (!ligada()) { resultado = "A rolagem automática está desligada."; return true; }
-      let iniciados;
+      let leitura;
       try {
-        ({ iniciados } = await lerIniciados());
+        leitura = await lerIniciados();
       } catch (erro) {
         console.error("[rolagem]", erro?.message ?? erro);
         resultado = `Não consegui ler o Apontamento (${erro?.message ?? erro}): nada foi movido, pois sem ele não dá para saber quem entrou em produção.`;
         return true;
       }
       if (!ligada()) return true; // desligada enquanto lia o Apontamento
-      const r = calcular(iniciados, configuracao().desde);
-      if (!r.movimentos.length) { resultado = "Nada a mover: todo pedido dos dias que passaram já entrou em produção."; return true; }
+      const r = calcular(leitura, configuracao().desde);
+      if (!r.movimentos.length) { resultado = ["Nada a mover: todo pedido dos dias que passaram já está pronto.", divididos(r)].filter(Boolean).join(" "); return true; }
       gravar(r, motivo, resumir(r));
       resultado = resumir(r);
       aoMudar?.();

@@ -73,5 +73,6 @@ export async function lerIniciados(escrita, base, { buscar = fetch, agora = new 
   const incluir = escrita.prepare("INSERT OR IGNORE INTO pedido_iniciado (numero, visto_em) VALUES (?, ?)");
   for (const n of doQuadro) incluir.run(n, agora);
   const guardados = escrita.prepare("SELECT numero FROM pedido_iniciado").all().map((l) => l.numero);
-  return { iniciados: new Set([...guardados, ...doQuadro, ...lerFeitos(escrita)]) };
+  const feitos = lerFeitos(escrita); // todas as ordens já chegaram na expedição
+  return { iniciados: new Set([...guardados, ...doQuadro, ...feitos]), feitos };
 }
