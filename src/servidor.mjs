@@ -609,8 +609,9 @@ const servidor = http.createServer((req, res) => {
         })
         .then((r) => enviarJson(res, 200, r))
         .catch((erro) => {
-          if (!(erro instanceof ErroAssistente)) console.error("[rolagem]", erro);
-          enviarJson(res, erro instanceof ErroAssistente ? erro.status : 500, { erro: erro instanceof ErroAssistente ? erro.message : "Falha na rolagem." });
+          const conhecido = erro instanceof ErroAssistente || erro?.status === 502;
+          if (!conhecido) console.error("[rolagem]", erro);
+          enviarJson(res, conhecido ? erro.status : 500, { erro: conhecido ? erro.message : "Falha na rolagem." });
         });
       return;
     }

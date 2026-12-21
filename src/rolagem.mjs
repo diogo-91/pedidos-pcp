@@ -223,7 +223,10 @@ export function criarRolagem({ db, escrita, fontes, lerIniciados, aoMudar }) {
 
   /** O que a rolagem faria agora, sem gravar: serve para conferir antes de ligar. */
   async function simular() {
-    const { iniciados } = await lerIniciados();
+    const { iniciados } = await lerIniciados().catch((erro) => {
+      console.error("[rolagem]", erro?.message ?? erro);
+      throw Object.assign(new Error(`Não consegui ler o Apontamento (${erro?.message ?? erro}): sem ele não dá para saber quem entrou em produção.`), { status: 502 });
+    });
     const desde = configuracao()?.desde ?? diaAnterior();
     const r = calcular(iniciados, desde);
     return {
@@ -243,7 +246,7 @@ export function criarRolagem({ db, escrita, fontes, lerIniciados, aoMudar }) {
         ({ iniciados } = await lerIniciados());
       } catch (erro) {
         console.error("[rolagem]", erro?.message ?? erro);
-        resultado = "Não consegui ler o Apontamento: nada foi movido (sem ele não dá para saber quem entrou em produção).";
+        resultado = `Não consegui ler o Apontamento (${erro?.message ?? erro}): nada foi movido, pois sem ele não dá para saber quem entrou em produção.`;
         return true;
       }
       if (!ligada()) return true; // desligada enquanto lia o Apontamento
