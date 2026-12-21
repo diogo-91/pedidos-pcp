@@ -1,13 +1,15 @@
 // Rolagem automática da programação (pedido da GFERRO em 21/12/2026): o pedido que o dia terminou sem entrar em produção
-// vai para o próximo dia aberto, e o que já estava nesse dia desce para o seguinte, e assim por diante até o fim da fila.
+// vai para o próximo dia útil (hoje, se o dia que passou foi o anterior), e o que já estava nesse dia desce para o dia útil
+// seguinte, e assim por diante até o fim da fila.
 //
 // Regras, conferidas aqui no código:
 //   - a sequência não muda: quem estava atrasado entra na frente do dia, o resto segue na mesma ordem, só as datas mudam;
 //   - "entrou em produção" = o Apontamento mostra alguma ordem do pedido começada ou já na expedição. Sem ler o Apontamento
 //     nada é movido;
-//   - só vai para dia que ainda não foi para o corte (o mesmo limite do agente) e nenhum dia passa da capacidade (um dia que
-//     já passava da capacidade continua como está, só deixa de receber);
-//   - pedido dividido em dias, pedido fora da carteira (entregue/cancelado) e pedido que já tem dia no futuro não são mexidos;
+//   - o destino é sempre o próximo dia útil, a partir de hoje (decisão da GFERRO em 21/12/2026), e nenhum dia passa da
+//     capacidade (um dia que já passava da capacidade continua como está, só deixa de receber);
+//   - pedido que já entrou em produção, pedido dividido em dias, pedido fora da carteira (entregue/cancelado) e pedido que
+//     já tem dia no futuro não são mexidos (os que ficam no dia contam na capacidade dele);
 //   - só olha dias a partir de `desde` (o dia útil anterior ao dia em que a rolagem foi ligada), para não puxar a fila antiga.
 import { diaDoCorte, lerFila, semanasDoMes } from "./programacao.mjs";
 import { lerCancelados } from "./cancelados.mjs";
@@ -24,10 +26,11 @@ const ROTULO = "Rolagem automática";
  * Devolve `movimentos` [{ numero, de: [dias], para, motivo }] (`para` = null quando não sobrou dia), `listas` = Map(dia →
  * nova lista de números, só os dias que mudaram) e `ignorados` (divididos que ficaram para o PCP).
  */
-export function rolarAtrasados({ dias, hoje, feriados, capacidade, carga, iniciou, desde }) {
+export function rolarAtrasados({ dias, hoje, capacidade, carga, iniciou, desde }) {
   const setores = Object.keys(capacidade);
   const ordenados = [...dias].sort((a, b) => a.dia.localeCompare(b.dia));
-  const aberto = (dia) => dia >= hoje && diaDoCorte(dia, 1, feriados) > hoje;
+  const aberto = (dia) => dia >= hoje;
+  const fixo = (e) => e.inerte || e.dividido || iniciou(e.numero);
   const vivos = new Set(ordenados.filter((d) => d.dia >= hoje).flatMap((d) => d.entradas.map((e) => e.numero)));
   const zero = () => Object.fromEntries(setores.map((s) => [s, 0]));
   const pesoDe = (e) => {
@@ -69,8 +72,8 @@ export function rolarAtrasados({ dias, hoje, feriados, capacidade, carga, inicio
   let fila = [...levando];
   for (const d of ordenados.filter((x) => aberto(x.dia))) {
     if (!fila.length) break;
-    const fixos = d.entradas.filter((e) => e.inerte || e.dividido);
-    const moveis = d.entradas.filter((e) => !e.inerte && !e.dividido);
+    const fixos = d.entradas.filter(fixo);
+    const moveis = d.entradas.filter((e) => !fixo(e));
     const limite = zero();
     for (const e of d.entradas) for (const [s, m] of Object.entries(pesoDe(e))) limite[s] += m;
     for (const s of setores) limite[s] = Math.max(capacidade[s], limite[s]);
@@ -165,7 +168,7 @@ export function criarRolagem({ db, escrita, fontes, lerIniciados, aoMudar }) {
     const fila = lerFila(db)?.itens ?? {};
     const { dias, origem } = diasDaProgramacao({ db, hoje, ctx, carteira, planos, fila });
     const r = rolarAtrasados({
-      dias, hoje, feriados: ctx.feriados, capacidade: ctx.capacidade, desde,
+      dias, hoje, capacidade: ctx.capacidade, desde,
       carga: (n) => cargaDosSetores(carteira.get(n)),
       iniciou: (n) => iniciados.has(n),
     });
@@ -215,7 +218,7 @@ export function criarRolagem({ db, escrita, fontes, lerIniciados, aoMudar }) {
     const empurrados = movimentos.filter((m) => m.motivo === "empurrado").length;
     const semDia = movimentos.filter((m) => !m.para).length;
     return [
-      `${atrasados} pedido(s) que não entraram em produção foram para o próximo dia aberto; ${empurrados} que já estavam na frente desceram para abrir espaço.`,
+      `${atrasados} pedido(s) que não entraram em produção foram para o próximo dia útil; ${empurrados} que já estavam na frente desceram para abrir espaço.`,
       semDia ? `${semDia} não couberam em nenhum dia dos próximos 3 meses e voltam para a fila normal.` : null,
       ignorados.length ? `${ignorados.length} pedido(s) dividido(s) em dias ficaram para o PCP decidir.` : null,
     ].filter(Boolean).join(" ");
