@@ -38,11 +38,40 @@ export function lerFeitos(db) {
   }
 }
 
-/** Lê o quadro no Apontamento e guarda. `base` = endereço do app de Apontamento (APONTAMENTO_BASE_URL). */
-export async function atualizarFeitos(escrita, base, { buscar = fetch } = {}) {
+/** Lê o quadro do Apontamento. `base` = endereço do app de Apontamento (APONTAMENTO_BASE_URL). */
+async function lerQuadro(base, buscar) {
   const resposta = await buscar(`${base.replace(/\/+$/, "")}/api/kanban`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(60_000) });
   if (!resposta.ok) throw new Error(`o Apontamento respondeu ${resposta.status}`);
   const quadro = await resposta.json();
   if (!Array.isArray(quadro?.colunas)) throw new Error("o Apontamento não devolveu o quadro");
-  return guardarFeitos(escrita, quadro);
+  return quadro;
+}
+
+/** Lê o quadro no Apontamento e guarda. */
+export async function atualizarFeitos(escrita, base, { buscar = fetch } = {}) {
+  return guardarFeitos(escrita, await lerQuadro(base, buscar));
+}
+
+/** Do quadro: os pedidos que já entraram em produção (alguma ordem começada ou já na expedição). */
+export function pedidosIniciados(quadro) {
+  const iniciados = new Set();
+  for (const card of [...quadro.colunas.flatMap((c) => c.cards), ...(quadro.filaAguardando ?? []), ...(quadro.concluidos ?? [])]) {
+    const numero = Number(/\d+/.exec(card.pedido ?? "")?.[0]);
+    if (numero && (comecou(card) || chegou(card))) iniciados.add(numero);
+  }
+  return iniciados;
+}
+
+/**
+ * Pedidos que entraram em produção: os do quadro de agora mais os já vistos antes (o quadro pode esquecer ordens antigas).
+ * Dá erro se o Apontamento não responde: sem ele não se sabe quem começou.
+ */
+export async function lerIniciados(escrita, base, { buscar = fetch, agora = new Date().toISOString() } = {}) {
+  const quadro = await lerQuadro(base, buscar);
+  guardarFeitos(escrita, quadro, agora);
+  const doQuadro = pedidosIniciados(quadro);
+  const incluir = escrita.prepare("INSERT OR IGNORE INTO pedido_iniciado (numero, visto_em) VALUES (?, ?)");
+  for (const n of doQuadro) incluir.run(n, agora);
+  const guardados = escrita.prepare("SELECT numero FROM pedido_iniciado").all().map((l) => l.numero);
+  return { iniciados: new Set([...guardados, ...doQuadro, ...lerFeitos(escrita)]) };
 }

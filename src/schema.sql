@@ -301,3 +301,27 @@ CREATE TABLE IF NOT EXISTS programacao_agente_log (
   uso_json       TEXT,
   erro           TEXT
 );
+
+-- Rolagem automática da programação (ver rolagem.mjs): ligada/desligada (sem linha = desligada), desde que dia vale, e o que
+-- ela fez em cada rodada (`antes_json` guarda os dias de antes das semanas e pedidos que mudaram, para desfazer à mão).
+CREATE TABLE IF NOT EXISTS programacao_rolagem (
+  id            INTEGER PRIMARY KEY CHECK (id = 1),
+  ligada        INTEGER NOT NULL DEFAULT 0,
+  desde         TEXT NOT NULL,
+  alterado_em   TEXT NOT NULL,
+  alterado_por  TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS programacao_rolagem_log (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  em              TEXT NOT NULL,
+  motivo          TEXT NOT NULL,
+  resumo          TEXT,
+  movimentos_json TEXT,
+  antes_json      TEXT
+);
+
+-- Pedidos que o Apontamento já mostrou com ordem começada ou na expedição (ver expedicao.mjs): nunca voltam a "não começou".
+CREATE TABLE IF NOT EXISTS pedido_iniciado (
+  numero   INTEGER PRIMARY KEY,
+  visto_em TEXT NOT NULL
+);

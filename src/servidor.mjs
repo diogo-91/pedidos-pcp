@@ -18,10 +18,11 @@ import { criarAtualizador } from "./atualizador.mjs";
 import { criarAssistente, ErroAssistente } from "./assistente.mjs";
 import { criarConsulta } from "./consulta-ia.mjs";
 import { andamentoParcialDoPedido } from "./andamento-parcial.mjs";
-import { atualizarFeitos } from "./expedicao.mjs";
+import { atualizarFeitos, lerIniciados } from "./expedicao.mjs";
 import { atualizarDoNomus, atualizarDoPcp, lerCancelados, tirarReativados } from "./cancelados.mjs";
 import { NomusClient } from "./nomus.mjs";
 import { agenteLigado, criarAgente, segurarParaOAgente } from "./agente.mjs";
+import { criarRolagem } from "./rolagem.mjs";
 import { contextoDaProgramacao, excluirSemana, gerarProgramacao, lerCarteira, lerPlanos, registrarAdiantados, salvarSemana, transferirPedido } from "./programacao.mjs";
 import { lerConfig, restaurarConfig, salvarConfig } from "./programacao-config.mjs";
 
@@ -51,7 +52,7 @@ const PAGINA = path.join(config.raiz, "public", "index.html");
 abrirBanco(config.arquivoBanco).close(); // garante o esquema (tabelas novas, como baixa_pedido) antes das consultas
 const db = new DatabaseSync(config.arquivoBanco);
 db.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;");
-const atualizador = criarAtualizador({ db, config, aoTerminar: () => agente.rodar("depois da atualização do Nomus") });
+const atualizador = criarAtualizador({ db, config, aoTerminar: () => rodarAutomacoes("depois da atualização do Nomus") });
 // O assistente de IA só enxerga o que estas funções (somente leitura) devolvem, através das ferramentas de src/assistente-ferramentas.mjs.
 const assistente = criarAssistente({
   dados: {
@@ -94,6 +95,27 @@ const agente = criarAgente({
     guardarPlanoDeCorte(gerarProgramacao(db, { mes: hojeEmSaoPaulo().slice(0, 7), segurar: regraDeEspera() }).registro);
   },
 });
+// Rolagem automática: o pedido que o dia terminou sem entrar em produção vai para o próximo dia aberto e empurra a fila (ver rolagem.mjs).
+const rolagem = criarRolagem({
+  db,
+  escrita: () => escrita(),
+  fontes: {
+    carteira: () => lerCarteira(db),
+    planos: () => lerPlanos(db),
+    contexto: () => contextoDaProgramacao(lerConfig(db).config),
+    hoje: hojeEmSaoPaulo,
+  },
+  lerIniciados: async () => {
+    if (!APONTAMENTO_URL) throw new Error("APONTAMENTO_BASE_URL não configurado");
+    return lerIniciados(escrita(), APONTAMENTO_URL);
+  },
+  aoMudar: () => cacheProgramacao.clear(),
+});
+/** A rolagem vem antes do agente: ele encaixa pedido novo nas vagas que sobram depois dela. */
+const rodarAutomacoes = async (motivo) => {
+  await rolagem.rodar(motivo).catch((erro) => console.error("[rolagem]", erro?.message ?? erro));
+  return agente.rodar(motivo);
+};
 /** Com o agente ligado e a IA configurada, pedido novo espera por ele (no máximo 2 horas). */
 const regraDeEspera = () => (agenteLigado(db) && assistente.estado().pronto ? segurarParaOAgente() : undefined);
 
@@ -458,7 +480,7 @@ function guardarPlanoDeCorte(registro) {
 
 // O plano é guardado mesmo que ninguém abra a tela (no sábado, por exemplo); a mesma volta chama o agente.
 function guardarPlanoPeriodicamente() {
-  agente.rodar("verificação periódica").catch((erro) => console.error("[programacao] não calculou o plano de corte:", erro.message));
+  rodarAutomacoes("verificação periódica").catch((erro) => console.error("[programacao] não calculou o plano de corte:", erro.message));
 }
 // Pedidos que já chegaram na expedição (quadro do Apontamento): não voltam para a fila quando a semana deles encerra.
 // Sem APONTAMENTO_BASE_URL, ou com o Apontamento fora, vale o que já foi guardado.
@@ -572,6 +594,26 @@ const servidor = http.createServer((req, res) => {
         });
       return;
     }
+    if (req.method === "POST" && url.pathname === "/api/programacao/rolagem") {
+      // Ligar, desligar, simular ou rodar agora a rolagem automática. Mesma proteção das outras rotas de escrita.
+      const origem = req.headers.origin;
+      const mesmaOrigem = !origem || new URL(origem).host === req.headers.host;
+      if (req.headers["x-pedidos"] !== "1" || !mesmaOrigem) return enviarJson(res, 403, { erro: "Requisição não permitida." });
+      lerCorpoJson(req, 10_000)
+        .then(async (c) => {
+          if (c.acao === "ligar" || c.acao === "desligar") rolagem.ligar(c.acao === "ligar", c.por);
+          else if (c.acao === "rodar") await rolagem.rodar(`pedido por ${String(c.por ?? "").slice(0, 80) || "alguém"}`);
+          else if (c.acao === "simular") return { ...rolagem.estado(), simulacao: await rolagem.simular() };
+          else throw new ErroAssistente("Ação inválida (use ligar, desligar, simular ou rodar).", 400);
+          return rolagem.estado();
+        })
+        .then((r) => enviarJson(res, 200, r))
+        .catch((erro) => {
+          if (!(erro instanceof ErroAssistente)) console.error("[rolagem]", erro);
+          enviarJson(res, erro instanceof ErroAssistente ? erro.status : 500, { erro: erro instanceof ErroAssistente ? erro.message : "Falha na rolagem." });
+        });
+      return;
+    }
     if (req.method === "POST" && url.pathname === "/api/programacao/agente") {
       // Ligar, desligar ou rodar agora o agente autônomo. Mesma proteção das outras rotas de escrita.
       const origem = req.headers.origin;
@@ -648,6 +690,7 @@ const servidor = http.createServer((req, res) => {
     if (url.pathname === "/api/materiais/itens") return enviarJson(res, 200, materiaisPorItem());
     if (url.pathname === "/api/sync") return enviarJson(res, 200, infoSincronizacao());
     if (url.pathname === "/api/programacao/agente") return enviarJson(res, 200, agente.estado());
+    if (url.pathname === "/api/programacao/rolagem") return enviarJson(res, 200, rolagem.estado());
     if (url.pathname === "/api/programacao") {
       try {
         return enviarJson(res, 200, programacaoDoMes(String(url.searchParams.get("mes") ?? "")));
