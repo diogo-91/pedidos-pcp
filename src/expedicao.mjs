@@ -47,9 +47,19 @@ async function lerQuadro(base, buscar) {
   return quadro;
 }
 
-/** Lê o quadro no Apontamento e guarda. */
-export async function atualizarFeitos(escrita, base, { buscar = fetch } = {}) {
-  return guardarFeitos(escrita, await lerQuadro(base, buscar));
+/** Guarda quem o quadro mostra em produção (ele pode esquecer ordens antigas). Devolve true se entrou alguém novo. */
+function guardarIniciados(escrita, quadro, agora) {
+  const incluir = escrita.prepare("INSERT OR IGNORE INTO pedido_iniciado (numero, visto_em) VALUES (?, ?)");
+  let mudou = 0;
+  for (const n of pedidosIniciados(quadro)) mudou += Number(incluir.run(n, agora).changes);
+  return mudou > 0;
+}
+
+/** Lê o quadro no Apontamento e guarda quem começou e quem ficou pronto. Devolve true se algo mudou. */
+export async function atualizarFeitos(escrita, base, { buscar = fetch, agora = new Date().toISOString() } = {}) {
+  const quadro = await lerQuadro(base, buscar);
+  const comecaram = guardarIniciados(escrita, quadro, agora);
+  return guardarFeitos(escrita, quadro, agora) || comecaram;
 }
 
 /** Do quadro: os pedidos que já entraram em produção (alguma ordem começada ou já na expedição). */
@@ -69,9 +79,8 @@ export function pedidosIniciados(quadro) {
 export async function lerIniciados(escrita, base, { buscar = fetch, agora = new Date().toISOString() } = {}) {
   const quadro = await lerQuadro(base, buscar);
   guardarFeitos(escrita, quadro, agora);
+  guardarIniciados(escrita, quadro, agora);
   const doQuadro = pedidosIniciados(quadro);
-  const incluir = escrita.prepare("INSERT OR IGNORE INTO pedido_iniciado (numero, visto_em) VALUES (?, ?)");
-  for (const n of doQuadro) incluir.run(n, agora);
   const guardados = escrita.prepare("SELECT numero FROM pedido_iniciado").all().map((l) => l.numero);
   const feitos = lerFeitos(escrita); // todas as ordens já chegaram na expedição
   return { iniciados: new Set([...guardados, ...doQuadro, ...feitos]), feitos };

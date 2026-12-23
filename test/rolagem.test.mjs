@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { criarRolagem, rolarAtrasados } from "../src/rolagem.mjs";
+import { criarRolagem, puxarFila, rolarAtrasados } from "../src/rolagem.mjs";
 import { abrirBanco } from "../src/db.mjs";
 import { contextoDaProgramacao } from "../src/programacao.mjs";
 
@@ -16,6 +16,27 @@ const rolar = (dias, { iniciados = [], concluidos = [], desde = "2026-12-18", ca
   rolarAtrasados({ dias, hoje: HOJE, capacidade: CAP, desde, carga, iniciou: (n) => iniciados.includes(n) || concluidos.includes(n), concluiu: (n) => concluidos.includes(n) });
 const listas = (r) => Object.fromEntries([...r.listas].map(([d, l]) => [d.slice(8), l]));
 const mov = (r) => r.movimentos.map((m) => [m.numero, m.motivo, m.de.map((d) => d.slice(8)).join(","), m.para?.slice(8) ?? null]);
+
+const puxar = (dias, { iniciados = [], carga = metros(), abre = () => true } = {}) =>
+  puxarFila({ dias, capacidade: CAP, carga, iniciou: (n) => iniciados.includes(n), abre });
+
+test("puxa a fila para os dias com folga, na ordem, e ninguém vai para mais tarde", () => {
+  const r = puxar([dia("21", 1), dia("22"), dia("23", 2), dia("24", 3), dia("28", 4)], { carga: metros({ 1: 400 }) });
+  assert.deepEqual(listas(r), { 21: [1, 2], 22: [3], 23: [4], 24: [], 28: [] });
+  assert.deepEqual(mov(r), [[2, "puxado", "23", "21"], [3, "puxado", "24", "22"], [4, "puxado", "28", "23"]]);
+});
+
+test("pedido que não cabe na folga fica, e o menor que vem depois ocupa o espaço", () => {
+  const r = puxar([dia("21", 1), dia("22", 2), dia("23", 3)], { carga: metros({ 3: 400 }) });
+  assert.deepEqual(mov(r), [[3, "puxado", "23", "21"]]);
+});
+
+test("não puxa quem começou, dividido, sem cálculo, nem para dia com o corte começado ou sem produção", () => {
+  const sabado = { ...dia("26"), util: false };
+  const dias = [dia("21"), dia("22"), dia("23", 1, entrada(2, { dividido: true, partes: 2 }), 3), sabado];
+  const r = puxar(dias, { iniciados: [1], carga: metros({ 3: 0 }), abre: (d) => d >= D("22") });
+  assert.deepEqual(r.movimentos, []);
+});
 
 test("sem pedido atrasado nada muda", () => {
   const r = rolar([dia("18", 1), dia("21", 2), dia("22", 3)], { concluidos: [1] });

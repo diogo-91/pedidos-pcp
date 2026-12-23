@@ -571,6 +571,19 @@ function registroDoPlano(planejado, hoje) {
   return registro;
 }
 
+/**
+ * O registro guarda o que foi *mandado* fazer em cada data, não o que foi feito. Pedido levado adiante pela rolagem sem ter
+ * entrado em produção não foi cortado: numa data que já passou só vale quem o Apontamento mostrou começado. Sem nenhuma
+ * leitura do Apontamento, vale o registro.
+ */
+function soOQueComecou(db, registrado, hoje) {
+  const comecaram = new Set(db.prepare("SELECT numero FROM pedido_iniciado UNION SELECT numero FROM pedido_feito").all().map((l) => l.numero));
+  if (!comecaram.size) return registrado;
+  return Object.fromEntries(Object.entries(registrado).map(([etapa, datas]) => [etapa, Object.fromEntries(
+    Object.entries(datas).map(([data, chaves]) => [data, data < hoje ? chaves.filter((c) => comecaram.has(Number.parseInt(c, 10))) : chaves]),
+  )]));
+}
+
 /** Aplica o corte e a pintura adiantados nas semanas (em ordem de data) e devolve o que registrar. */
 function adiantarNasSemanas(semanas, ctx, hoje, registrado) {
   // Bobina de cada corte: a telha usa a das telhas; a chapa forro usa a bobina própria da cor dela.
@@ -683,7 +696,7 @@ export function gerarProgramacao(db, { mes, hoje = hojeEmSaoPaulo(), segurar }) 
       ],
     };
   });
-  const registro = { ...adiantarNasSemanas(todas, ctx, hoje, lerAdiantados(db)), fila };
+  const registro = { ...adiantarNasSemanas(todas, ctx, hoje, soOQueComecou(db, lerAdiantados(db), hoje)), fila };
   const doMes = todas.filter((s) => s.mes === mes).map(({ mes: _mes, ...s }) => s);
 
   // Onde cada pedido está hoje, para a lista de "incluir pedido".

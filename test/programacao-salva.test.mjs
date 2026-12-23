@@ -185,6 +185,19 @@ test("pedido já cortado e depois movido de dia não é cortado de novo", () => 
   assert.equal(s.dias.find((d) => d.dia === "2026-12-17").pedidos[0].cortadoEm, "2026-12-11");
 });
 
+test("com o Apontamento lido, pedido levado adiante sem ter começado volta a ser cortado", () => {
+  const { db, ver } = comSegunda();
+  const comecou = (n) => db.prepare("INSERT INTO pedido_iniciado (numero, visto_em) VALUES (?, ?)").run(n, AGORA);
+  comecou(9999); // o quadro foi lido, mas o 1500 não aparece em produção
+  ver("2026-12-10");
+  ver("2026-12-11"); // o 1500 foi mandado cortar na sexta
+  salvarSemana(db, db, { inicio: "2026-12-14", dias: { "2026-12-16": [1501], "2026-12-17": [1500] }, hoje: "2026-12-14" });
+  assert.deepEqual(aCortar(ver("2026-12-14"), "2026-12-14").sort(), [1500, 1501]); // o corte de sexta não aconteceu
+  comecou(1500);
+  const cortado = ver("2026-12-14").dias.find((d) => d.dia === "2026-12-17");
+  assert.equal(cortado.pedidos[0].cortadoEm, "2026-12-11");
+});
+
 test("a sexta leva a lista de corte da segunda seguinte, mesmo de outro mês", () => {
   const db = banco([[1500, 100, 10, 0]]);
   salvarSemana(db, db, { inicio: "2027-01-04", dias: { "2027-01-04": [1500] }, hoje: HOJE });

@@ -10,7 +10,8 @@
 //     capacidade (um dia que já passava da capacidade continua como está, só deixa de receber);
 //   - pedido que já entrou em produção, pedido dividido em dias, pedido fora da carteira (entregue/cancelado) e pedido que
 //     já tem dia no futuro não são mexidos (os que ficam no dia contam na capacidade dele);
-//   - só olha dias a partir de `desde` (o dia útil anterior ao dia em que a rolagem foi ligada), para não puxar a fila antiga.
+//   - só olha dias a partir de `desde` (o dia útil anterior ao dia em que a rolagem foi ligada), para não puxar a fila antiga;
+//   - depois de rolar, a fila sobe para as folgas (ver puxarFila): nenhum setor fica sem serviço havendo pedido que caiba.
 import { diaDoCorte, lerFila, semanasDoMes } from "./programacao.mjs";
 import { lerCancelados } from "./cancelados.mjs";
 import { cargaDosSetores } from "./programacao-semanal.mjs";
@@ -108,6 +109,50 @@ export function rolarAtrasados({ dias, hoje, capacidade, carga, iniciou, conclui
   return { movimentos: [...movimentos.values()], listas, ignorados };
 }
 
+/**
+ * Enche os dias que ficaram com folga (pedido entregue ou cancelado, semana gravada que não recebe pedido novo) puxando a
+ * fila para a frente: cada pedido, na ordem da fila, vai para o primeiro dia antes do dele em que todos os setores que usa
+ * comportam (a mesma regra do pedido novo); se não há, fica onde está. Ninguém vai para mais tarde, e um pedido só passa à
+ * frente de outro que não cabe na folga. Só mexe em dia em que `abre(dia)` (o corte ainda não começou); `util: false` não
+ * recebe. Quem já começou, pedido dividido e pedido ainda sem cálculo não saem do lugar.
+ * Devolve `movimentos` e `listas` (só os dias que mudaram), como rolarAtrasados.
+ */
+export function puxarFila({ dias, capacidade, carga, iniciou, abre }) {
+  const setores = Object.keys(capacidade);
+  const abertos = [...dias].sort((a, b) => a.dia.localeCompare(b.dia)).filter((d) => abre(d.dia));
+  const alvos = abertos.filter((d) => d.util !== false);
+  const semCalculo = (e) => setores.every((s) => !carga(e.numero)[s]);
+  const fixo = (e) => e.inerte || e.dividido || iniciou(e.numero) || semCalculo(e);
+  const somar = (uso, e) => {
+    if (e.inerte) return;
+    const c = carga(e.numero);
+    for (const s of setores) uso[s] += (c[s] ?? 0) / (e.dividido ? e.partes : 1);
+  };
+  const cabe = (uso, e) => {
+    const c = carga(e.numero);
+    return setores.every((s) => !c[s] || uso[s] + c[s] <= capacidade[s] + EPS);
+  };
+  const usos = new Map(abertos.map((d) => [d.dia, Object.fromEntries(setores.map((s) => [s, 0]))]));
+  for (const d of abertos) for (const e of d.entradas) if (fixo(e)) somar(usos.get(d.dia), e);
+
+  const movimentos = [];
+  const listas = new Map(abertos.map((d) => [d.dia, d.entradas.map((e) => e.numero)]));
+  const mudaram = new Set();
+  for (const d of abertos) {
+    for (const e of d.entradas) {
+      if (fixo(e)) continue;
+      const para = alvos.find((x) => x.dia < d.dia && cabe(usos.get(x.dia), e))?.dia ?? d.dia;
+      somar(usos.get(para), e);
+      if (para === d.dia) continue;
+      listas.set(d.dia, listas.get(d.dia).filter((n) => n !== e.numero));
+      listas.get(para).push(e.numero);
+      mudaram.add(d.dia).add(para);
+      movimentos.push({ numero: e.numero, de: [d.dia], para, motivo: "puxado" });
+    }
+  }
+  return { movimentos, listas: new Map([...listas].filter(([dia]) => mudaram.has(dia))) };
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Leitura do que está programado e gravação do resultado
 
@@ -135,7 +180,7 @@ export function diasDaProgramacao({ db, hoje, ctx, carteira, planos, fila, meses
       const vezes = new Map();
       for (const lista of Object.values(plano.dias)) for (const n of lista) vezes.set(n, (vezes.get(n) ?? 0) + 1);
       for (const dia of datas) {
-        dias.push({ dia, entradas: (plano.dias[dia] ?? []).map((n) => ({ numero: n, inerte: inerte(n), dividido: vezes.get(n) > 1, partes: vezes.get(n) })) });
+        dias.push({ dia, util: s.dias.includes(dia), entradas: (plano.dias[dia] ?? []).map((n) => ({ numero: n, inerte: inerte(n), dividido: vezes.get(n) > 1, partes: vezes.get(n) })) });
         origem.set(dia, { plano: s.inicio });
       }
     } else {
@@ -168,12 +213,19 @@ export function criarRolagem({ db, escrita, fontes, lerIniciados, aoMudar }) {
     const planos = fontes.planos();
     const fila = lerFila(db)?.itens ?? {};
     const { dias, origem } = diasDaProgramacao({ db, hoje, ctx, carteira, planos, fila });
-    const r = rolarAtrasados({
-      dias, hoje, capacidade: ctx.capacidade, desde,
-      carga: (n) => cargaDosSetores(carteira.get(n)),
-      iniciou: (n) => iniciados.has(n),
-      concluiu: (n) => feitos.has(n),
-    });
+    const regras = { capacidade: ctx.capacidade, carga: (n) => cargaDosSetores(carteira.get(n)), iniciou: (n) => iniciados.has(n) };
+    const r = rolarAtrasados({ dias, hoje, desde, concluiu: (n) => feitos.has(n), ...regras });
+
+    // Depois de rolar, a fila sobe para as folgas dos dias que ainda não foram para o corte.
+    const entradas = new Map(dias.flatMap((d) => d.entradas.map((e) => [e.numero, e])));
+    const rolados = dias.map((d) => (r.listas.has(d.dia) ? { ...d, entradas: r.listas.get(d.dia).map((n) => entradas.get(n)) } : d));
+    const puxada = puxarFila({ dias: rolados, abre: (dia) => diaDoCorte(dia, 1, ctx.feriados) > hoje, ...regras });
+    for (const [dia, lista] of puxada.listas) r.listas.set(dia, lista);
+    for (const m of puxada.movimentos) {
+      const jaMovido = r.movimentos.find((x) => x.numero === m.numero);
+      if (jaMovido) jaMovido.para = m.para;
+      else r.movimentos.push(m);
+    }
     return { ...r, hoje, carteira, planos, fila, origem };
   }
 
@@ -200,7 +252,10 @@ export function criarRolagem({ db, escrita, fontes, lerIniciados, aoMudar }) {
           .run(inicio, JSON.stringify({ dias: plano.dias, pedidos: plano.pedidos }), new Date().toISOString(), ROTULO);
       }
       if (guardada?.itens) {
+        let ultima = Math.max(0, ...Object.values(guardada.itens).map((x) => x.posicao ?? 0));
         for (const m of movimentos) {
+          // Saiu de semana gravada para uma calculada: passa a existir na fila fixa.
+          if (!guardada.itens[m.numero] && m.para && origem.get(m.para)?.fila) guardada.itens[m.numero] = { posicao: ++ultima, dias: [] };
           const item = guardada.itens[m.numero];
           if (!item) continue;
           antesFila[m.numero] = item.dias;
@@ -221,9 +276,11 @@ export function criarRolagem({ db, escrita, fontes, lerIniciados, aoMudar }) {
     const { movimentos } = r;
     const atrasados = movimentos.filter((m) => m.motivo === "atrasado").length;
     const empurrados = movimentos.filter((m) => m.motivo === "empurrado").length;
+    const puxados = movimentos.filter((m) => m.motivo === "puxado").length;
     const semDia = movimentos.filter((m) => !m.para).length;
     return [
-      `${atrasados} pedido(s) que não ficaram prontos no dia foram para o próximo dia útil; ${empurrados} que já estavam na frente desceram para abrir espaço.`,
+      atrasados || empurrados ? `${atrasados} pedido(s) que não ficaram prontos no dia foram para o próximo dia útil; ${empurrados} que já estavam na frente desceram para abrir espaço.` : null,
+      puxados ? `${puxados} pedido(s) foram puxados para dias com folga.` : null,
       semDia ? `${semDia} não couberam em nenhum dia dos próximos 3 meses e voltam para a fila normal.` : null,
       divididos(r),
     ].filter(Boolean).join(" ");
@@ -259,7 +316,7 @@ export function criarRolagem({ db, escrita, fontes, lerIniciados, aoMudar }) {
       }
       if (!ligada()) return true; // desligada enquanto lia o Apontamento
       const r = calcular(leitura, configuracao().desde);
-      if (!r.movimentos.length) { resultado = ["Nada a mover: todo pedido dos dias que passaram já está pronto.", divididos(r)].filter(Boolean).join(" "); return true; }
+      if (!r.movimentos.length) { resultado = ["Nada a mover: todo pedido dos dias que passaram já está pronto e não há folga para puxar a fila.", divididos(r)].filter(Boolean).join(" "); return true; }
       gravar(r, motivo, resumir(r));
       resultado = resumir(r);
       aoMudar?.();
