@@ -207,6 +207,13 @@ function cargas(pedidosDoDia, logistica) {
 }
 
 /** Um dia pronto para a tela, a partir dos pedidos (ou partes) na ordem de produção. */
+/** Metros de cada produto do pedido (ou da parte dele neste dia), para a tela somar a metragem por tipo de telha. */
+function metrosPorProduto(p) {
+  const somas = new Map();
+  for (const i of p.itens) if (i.metros > 0) somas.set(i.produto, (somas.get(i.produto) ?? 0) + i.metros);
+  return [...somas].map(([produto, metros]) => ({ produto, metros: Math.round(metros * 100) / 100 }));
+}
+
 function montarDia(dia, pedidosDoDia, ctx) {
   const materiais = materiaisDaSemana(pedidosDoDia);
   return {
@@ -223,6 +230,7 @@ function montarDia(dia, pedidosDoDia, ctx) {
       aReceber: Math.max(0, p.aReceber), aReceberNoDia: aReceberNoDia(p), foraDaCarteira: Boolean(p.foraDaCarteira),
       parte: p.parte ? { numero: p.parte.numero, de: p.parte.de } : null,
       forroM: Math.round(cargaDosSetores(p).corteForro * 10) / 10,
+      telhas: metrosPorProduto(p),
     })),
     // Cada pedido (ou parte) do dia, para adiantar corte e pintura; sai antes de ir para a tela.
     entradas: pedidosDoDia.map((p) => ({
